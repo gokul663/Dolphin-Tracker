@@ -195,6 +195,8 @@ All paths under `/api`. `Page[T] = {items: T[], next_cursor: string | null}`.
 | GET | `/projects/{id}/stores` | `limit, cursor, status, installer, q, sort, dir` | `Page[Stop]` | §4.3 |
 | GET | `/projects/{id}/stores/pins` | `status, installer, q` | `Pin[]` = `{uid, lat, lng, status, store_name, installer, day}` | whole project, located stops only |
 | GET | `/projects/{id}/stores/export.csv` | same filters as list | `text/csv` | core columns + schema columns + status/comment |
+| GET | `/projects/{id}/stores/export-screens.csv` | same filters as list; `screen_filters` (status/group/DD code/size pick screens, as the Screens view); `format=csv\|tsv` | `text/csv` or TSV (to paste) | one row per screen (DD code), store details repeated; a store without screens gets one row |
+| GET | `/projects/{id}/stores/field-check` | `key`, `type` | `{filled, unreadable, examples}` | how an extra field's stored values read as number/date (Settings) |
 | POST | `/projects/{id}/stores/append` | `{stops: StopInput[], pa?}` | `{appended, skipped: [{addr, venue_code, reason}], total}` | sync; greedy placement (v1 `append_project_stops`); dedupe by `duplicate_key` |
 | GET | `/projects/{id}/stores/{uid}` | | `Stop` | |
 | PATCH | `/projects/{id}/stores/{uid}` | `{store_name?, addr?, city?, state?, zip?, fields?}` | `Stop` | validates required + types; address change → geocode (422 with suggestions on partial/failure); sets `route_stale` |

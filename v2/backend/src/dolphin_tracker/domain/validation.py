@@ -66,7 +66,7 @@ STORE_FIELDS: tuple[StoreField, ...] = (
     StoreField("pa", "PA", Group.IDENTITY, editable=False),
     StoreField("dma", "DMA", Group.IDENTITY),
     StoreField("venue_type", "Venue type", Group.IDENTITY),
-    StoreField("source_date", "Sheet date", Group.IDENTITY, editable=False),
+    StoreField("source_date", "Sign-up date", Group.IDENTITY, editable=False),
     # 2. Contacts
     StoreField("onsite_contact_name", "On-site contact", Group.CONTACTS),
     StoreField("onsite_contact_phone", "On-site contact phone", Group.CONTACTS, Kind.PHONE),

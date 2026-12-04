@@ -308,7 +308,8 @@ describe("StoresTab", () => {
     const at = (name: string) => headers.findIndex((text) => text.startsWith(name));
     expect(at("DMA")).toBe(at("City") + 1); // City, DMA, State, in that order, before Status
     expect(at("State")).toBe(at("DMA") + 1);
-    expect(at("Status")).toBe(at("State") + 1);
+    expect(at("Sign-up date")).toBe(at("State") + 1); // the sheet's Date column
+    expect(at("Status")).toBe(at("Sign-up date") + 1);
     expect(screen.queryByRole("columnheader", { name: /Registered/ })).toBeNull(); // per screen: in the store window
     expect(screen.getByLabelText("Project PA").textContent).toBe("PA · North"); // the project's PA, under its name
     expect(headers.filter((text) => text.startsWith("Install"))).toEqual(["Installer"]); // no separate Install column
@@ -334,13 +335,26 @@ describe("StoresTab", () => {
     await waitFor(() => expect(lastList(calls)?.searchParams.get("sort")).toBe("screens"));
 
     // The CSV is fetched (with the sign-in), not a plain link, under the same filters.
-    await userEvent.click(screen.getByRole("button", { name: /CSV/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Stores CSV/ }));
     const csv = await waitFor(() => {
       const call = calls.find((item) => item.url.pathname === "/api/projects/p1/stores/export.csv");
       expect(call).toBeTruthy();
       return call!;
     });
     expect(csv.url.searchParams.getAll("status")).toEqual(["Completed"]);
+
+    // One row per screen (DD code), under the same filters; the Stores view keeps whole stores.
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Screens CSV/ }));
+    const screensCsv = await waitFor(() => {
+      const call = calls.find((item) => item.url.pathname === "/api/projects/p1/stores/export-screens.csv");
+      expect(call).toBeTruthy();
+      return call!;
+    });
+    expect(screensCsv.url.searchParams.getAll("status")).toEqual(["Completed"]);
+    expect(screensCsv.url.searchParams.get("screen_filters")).toBeNull();
+    expect(screensCsv.url.searchParams.get("format")).toBe("csv");
   });
 
   it("a click on a City, State, Status, Tag or Installer value filters by it; the rest of the row opens the store", async () => {
@@ -858,7 +872,7 @@ describe("StoresTab", () => {
     await screen.findByText("Alpha Mart");
     const bar = screen.getByRole("group", { name: "Filters" });
     expect(within(bar).getAllByRole("button").map((button) => button.textContent?.replace("no values", "").trim())).toEqual([
-      "Status", "State", "City", "DMA", "DD Code", "Tag", "First Registration Date", "Last Registration Date",
+      "Status", "State", "City", "DMA", "DD Code", "Tag", "Sign-Up Date", "First Registration Date", "Last Registration Date",
       "More Filters", // the rest are in the More Filters panel
     ]);
     for (const name of ["DD Code (no values)"]) {

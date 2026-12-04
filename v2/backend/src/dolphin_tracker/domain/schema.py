@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Any
 
-from dolphin_tracker.domain.models import FieldDef, FieldType
+from dolphin_tracker.domain.models import FILTERABLE_TYPES, FieldDef, FieldType
 from dolphin_tracker.domain.validation import FIELDS_BY_NAME, normalize_external_id, validate_store_values
 
 PHONE_RE = re.compile(r"[+()\d\s.-]{7,20}")
@@ -187,4 +187,6 @@ def validate_schema(schema: Iterable[FieldDef], existing_keys: Iterable[str] = (
             errors.append(f"Field '{field.key}' needs a label")
         if field.type == FieldType.SELECT and not field.options:
             errors.append(f"Select field '{field.key}' needs at least one option")
+        if field.filterable and field.type not in FILTERABLE_TYPES:
+            errors.append(f"{field.label or field.key}: only number, date and select fields can be filters")
     return errors

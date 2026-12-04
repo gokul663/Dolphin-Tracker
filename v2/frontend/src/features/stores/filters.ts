@@ -1,9 +1,10 @@
 /** Filter bar logic (STORE-MODEL §5). Pure. */
 import type { StoreFilters } from "@/lib/api/resources";
-import type { FilterOption, ScreenStatus, StoreFilterOptions } from "@/lib/api/types";
+import type { FieldDef, FilterOption, ScreenStatus, StoreFilterOptions } from "@/lib/api/types";
 import { BUCKET_LABEL, STATUS_META, storeStatusLabel, type StatusBucket } from "@/lib/status";
 import {
-  comparisonParam, DATE_RANGES, isRelative, NUMBER_FILTERS, numberActive, rangeActive,
+  activeFieldKeys, comparisonParam, DATE_RANGES, fieldFilterParams, isRelative, NUMBER_FILTERS, numberActive, rangeActive,
+  type FieldFilter, type FieldFilters,
   type CompareOp, type DateRange, type DateRangeFilter, type DateRanges, type DayRange, type Facet, type FacetSelection,
   type Nearby, type NumberComparison, type NumberFilter, type NumberFilters,
 } from "@/stores/ui";
@@ -50,6 +51,7 @@ export const numberChipLabel = (name: NumberFilter, comparison: NumberComparison
   `${NUMBER_LABELS[name]} ${COMPARE_LABELS[comparison.op].symbol} ${Number(comparison.value)}`;
 
 export const RANGE_LABELS: Record<DateRangeFilter, string> = {
+  source_date: "Sign-Up Date",
   first_registered: "First Registration Date",
   last_registered: "Last Registration Date",
 };
@@ -81,6 +83,19 @@ export function resolveRange(range: DateRange, today: Date): DayRange {
   const days = range.n * (range.unit === "weeks" ? 7 : 1);
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1));
   return { from: localDay(start), to: localDay(today) };
+}
+
+/** The field types that can be filters (Settings offers the switch only for these). */
+export const FILTERABLE_FIELD_TYPES: ReadonlySet<string> = new Set(["number", "date", "select"]);
+/** The project's fields offered in More Filters, in the schema's order. */
+export const filterableFields = (schema: readonly FieldDef[]) => schema.filter((field) => field.filterable && FILTERABLE_FIELD_TYPES.has(field.type));
+
+/** "Visits > 5", "Opened: Last 7 Days", "Region: North" / "Region (2)". */
+export function fieldChipLabel(label: string, filter: FieldFilter): string {
+  if (filter.kind === "number") return `${label} ${COMPARE_LABELS[filter.op].symbol} ${filter.value}`;
+  if (filter.kind === "date") return `${label}: ${rangeText(filter.range)}`;
+  if (filter.values.length === 1) return `${label}: ${filter.values[0] || "(no value)"}`;
+  return `${label} (${filter.values.length})`;
 }
 
 /** "Within 10 mi of 1 Main St, Atlanta, GA". */
@@ -126,7 +141,7 @@ export function toStoreFilters(
   facets: FacetSelection,
   search: string,
   needsAttention = false,
-  more: { ranges?: DateRanges; near?: Nearby | null; numbers?: NumberFilters; today?: Date } = {},
+  more: { ranges?: DateRanges; near?: Nearby | null; numbers?: NumberFilters; fields?: FieldFilters; today?: Date } = {},
 ): StoreFilters {
   const ranges: StoreFilters = {};
   for (const name of DATE_RANGES) {
@@ -140,6 +155,9 @@ export function toStoreFilters(
     const value = more.numbers ? comparisonParam(more.numbers[name]) : null;
     if (value) ranges[name] = value;
   }
+  const today = more.today ?? new Date();
+  const field = Object.entries(more.fields ?? {}).flatMap(([key, filter]) => fieldFilterParams(key, filter, (range) => resolveRange(range, today)));
+  if (field.length) ranges.field = field;
   const near = more.near ? { near_lat: more.near.lat, near_lng: more.near.lng, radius_miles: more.near.radius } : {};
   return {
     ...facets, status: facets.status as ScreenStatus[], bucket: facets.bucket as StatusBucket[], q: search,
@@ -148,6 +166,8 @@ export function toStoreFilters(
 }
 
 export const anyRange = (ranges: DateRanges) => DATE_RANGES.some((name) => rangeActive(ranges[name]));
+
+export const anyField = (fields: FieldFilters) => activeFieldKeys(fields).length > 0;
 
 export const anyNumber = (numbers: NumberFilters) => NUMBER_FILTERS.some((name) => numberActive(numbers[name]));
 

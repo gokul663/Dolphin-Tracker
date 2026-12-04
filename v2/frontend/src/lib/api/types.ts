@@ -33,6 +33,7 @@ export type Pin = Omit<Schemas["Pin"], PinAddress> & Partial<Pick<Schemas["Pin"]
 export type StoreDetailsUpdate = Schemas["StoreDetailsUpdate"];
 export type ProgressUpdate = Schemas["ProgressUpdate"];
 export type StoreFilterOptions = Schemas["StoreFilterOptions"];
+export type FieldCheck = Schemas["FieldCheck"];
 export type FilterOption = Schemas["FilterOption"];
 export type StateCount = Schemas["StateCount"];
 export type HardwareCounts = Schemas["HardwareCounts"];

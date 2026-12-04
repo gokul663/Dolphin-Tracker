@@ -32,8 +32,9 @@ const COMPARISON = /^(gt|lt|eq):(\d{1,6})$/;
 /** "gt:2" for the API and the address bar; null while off. */
 export const comparisonParam = (comparison: NumberComparison) => (numberActive(comparison) ? `${comparison.op}:${Number(comparison.value)}` : null);
 
-/** Day ranges on the screens' device data: a store matches when any screen registered within the range. */
-export const DATE_RANGES = ["first_registered", "last_registered"] as const;
+/** Day ranges: the store's sign-up date (the sheet's Date column), and the screens' device data (a store matches when
+ *  any screen registered within the range). */
+export const DATE_RANGES = ["source_date", "first_registered", "last_registered"] as const;
 export type DateRangeFilter = (typeof DATE_RANGES)[number];
 /** An absolute range: YYYY-MM-DD, both inclusive; "" leaves that end open. */
 export interface DayRange {
@@ -50,9 +51,62 @@ export interface RelativeRange {
 export type DateRange = DayRange | RelativeRange;
 export type DateRanges = Record<DateRangeFilter, DateRange>;
 export const NO_RANGE: DayRange = { from: "", to: "" };
-export const NO_RANGES: DateRanges = { first_registered: NO_RANGE, last_registered: NO_RANGE };
+export const NO_RANGES: DateRanges = { source_date: NO_RANGE, first_registered: NO_RANGE, last_registered: NO_RANGE };
 export const isRelative = (range: DateRange): range is RelativeRange => "kind" in range && range.kind === "last";
 export const rangeActive = (range: DateRange) => (isRelative(range) ? range.n > 0 : Boolean(range.from || range.to));
+
+/** A filter on one of the project's extra fields (Settings → Store fields, marked Filter): a number comparison, a
+ *  day range, or options of a select field ("" = no value). Keyed by the field's key. */
+export type FieldFilter =
+  | { kind: "number"; op: CompareOp; value: string }
+  | { kind: "date"; range: DateRange }
+  | { kind: "select"; values: string[] };
+export type FieldFilters = Record<string, FieldFilter>;
+/** A number as typed: whole or decimal, may be negative. */
+export const FIELD_NUMBER = /^-?\d{1,12}(\.\d{1,6})?$/;
+export function fieldFilterActive(filter: FieldFilter | undefined): boolean {
+  if (!filter) return false;
+  if (filter.kind === "number") return FIELD_NUMBER.test(filter.value);
+  if (filter.kind === "date") return rangeActive(filter.range);
+  return filter.values.length > 0;
+}
+export const activeFieldKeys = (fields: FieldFilters) => Object.keys(fields).filter((key) => fieldFilterActive(fields[key]));
+
+/** `key:gt:5`, `key:from:2025-01-01`, `key:is:North` — the API's form. A relative day range stays `key:last:7d` in a
+ *  link (`resolve` absent) and becomes days for the request (`resolve` given). */
+export function fieldFilterParams(key: string, filter: FieldFilter, resolve?: (range: DateRange) => DayRange): string[] {
+  if (!fieldFilterActive(filter)) return [];
+  if (filter.kind === "number") return [`${key}:${filter.op}:${filter.value}`];
+  if (filter.kind === "select") return filter.values.map((value) => `${key}:is:${value}`);
+  const range = filter.range;
+  if (isRelative(range) && !resolve) return [`${key}:last:${range.n}${range.unit === "weeks" ? "w" : "d"}`];
+  const days = resolve ? resolve(range) : (range as DayRange);
+  return [...(days.from ? [`${key}:from:${days.from}`] : []), ...(days.to ? [`${key}:to:${days.to}`] : [])];
+}
+
+const FIELD_PARAM = /^([a-z][a-z0-9_]{0,63}):(gt|lt|eq|from|to|is|last):(.*)$/;
+
+/** The `field` params of a link back into filters; anything malformed is skipped. */
+export function fieldFiltersFromParams(values: string[]): FieldFilters {
+  const fields: FieldFilters = {};
+  for (const text of values) {
+    const match = FIELD_PARAM.exec(text);
+    if (!match) continue;
+    const [, key, op, value] = match as unknown as [string, string, string, string];
+    const current = fields[key];
+    if (op === "is") fields[key] = { kind: "select", values: [...(current?.kind === "select" ? current.values : []), value] };
+    else if (op === "gt" || op === "lt" || op === "eq") {
+      if (FIELD_NUMBER.test(value)) fields[key] = { kind: "number", op, value };
+    } else if (op === "last") {
+      const last = /^(\d{1,4})([dw])$/.exec(value);
+      if (last && Number(last[1]) > 0) fields[key] = { kind: "date", range: { kind: "last", n: Number(last[1]), unit: last[2] === "w" ? "weeks" : "days" } };
+    } else if (DAY.test(value)) {
+      const range = current?.kind === "date" && !isRelative(current.range) ? current.range : NO_RANGE;
+      fields[key] = { kind: "date", range: { ...range, [op]: value } };
+    }
+  }
+  return fields;
+}
 
 /** The Nearby filter: this project's stores within `radius` miles of a point found from `address`. */
 export interface Nearby {
@@ -97,6 +151,10 @@ interface StoresUiState {
   /** The number comparisons (More filters). */
   numbers: NumberFilters;
   setNumber: (name: NumberFilter, comparison: NumberComparison) => void;
+  /** Filters on the project's extra fields (More filters → Store Fields). */
+  fields: FieldFilters;
+  /** null clears that field's filter. */
+  setFieldFilter: (key: string, filter: FieldFilter | null) => void;
   /** The last store clicked on the map, to pre-fill the Nearby form; null until one is. */
   lastStore: PickedStore | null;
   pickStore: (store: Omit<PickedStore, "seq">) => void;
@@ -127,7 +185,7 @@ interface StoresUiState {
 
 const FILTERS = {
   search: "", facets: NO_FACETS, sort: "store_name", dir: "asc" as SortDir, onlyInView: false, needsAttention: false,
-  ranges: NO_RANGES as DateRanges, near: null as Nearby | null, numbers: NO_NUMBERS,
+  ranges: NO_RANGES as DateRanges, near: null as Nearby | null, numbers: NO_NUMBERS, fields: {} as FieldFilters,
 };
 
 /** The part of the Stores state a link carries: search, filters and the count unit. */
@@ -141,6 +199,8 @@ export interface StoresView {
   near?: Nearby | null;
   /** Present only when a comparison is set. */
   numbers?: NumberFilters;
+  /** Present only when an extra-field filter is set. */
+  fields?: FieldFilters;
 }
 
 const UNIT_PARAM = "unit";
@@ -167,6 +227,7 @@ export function viewToParams(view: StoresView): URLSearchParams {
       if (range.to) params.set(`${name}_to`, range.to);
     }
   }
+  for (const [key, filter] of Object.entries(view.fields ?? {})) for (const value of fieldFilterParams(key, filter)) params.append("field", value);
   if (view.near) {
     params.set("near_lat", String(view.near.lat));
     params.set("near_lng", String(view.near.lng));
@@ -218,6 +279,7 @@ export function viewFromParams(params: URLSearchParams): StoresView {
   const ranges = rangesFromParams(params);
   const near = nearFromParams(params);
   const numbers = numbersFromParams(params);
+  const fields = fieldFiltersFromParams(params.getAll("field"));
   const facets = Object.fromEntries(FACETS.map((facet) => [facet, params.getAll(facet)])) as unknown as FacetSelection;
   return {
     search: params.get(SEARCH_PARAM) ?? "",
@@ -227,6 +289,7 @@ export function viewFromParams(params: URLSearchParams): StoresView {
     ...(ranges ? { ranges } : {}),
     ...(near ? { near } : {}),
     ...(numbers ? { numbers } : {}),
+    ...(Object.keys(fields).length ? { fields } : {}),
   };
 }
 
@@ -253,6 +316,11 @@ export const useStoresUi = create<StoresUiState>((set) => ({
   setNeedsAttention: (needsAttention) => set({ needsAttention }),
   setRange: (name, range) => set((state) => ({ ranges: { ...state.ranges, [name]: range } })),
   setNumber: (name, comparison) => set((state) => ({ numbers: { ...state.numbers, [name]: comparison } })),
+  setFieldFilter: (key, filter) =>
+    set((state) => {
+      const { [key]: _gone, ...rest } = state.fields;
+      return { fields: filter ? { ...rest, [key]: filter } : rest };
+    }),
   lastStore: null,
   pickStore: (store) => set((state) => ({ lastStore: { ...store, seq: (state.lastStore?.seq ?? 0) + 1 } })),
   nearbyOpen: false,
@@ -263,7 +331,7 @@ export const useStoresUi = create<StoresUiState>((set) => ({
       if (!near && state.sort === "distance") return { near, sort: "store_name", dir: "asc" };
       return { near };
     }),
-  clearPanelFilters: () => set({ facets: NO_FACETS, ranges: NO_RANGES, numbers: NO_NUMBERS }),
+  clearPanelFilters: () => set({ facets: NO_FACETS, ranges: NO_RANGES, numbers: NO_NUMBERS, fields: {} }),
   loadView: (projectId, view) =>
     set({ projectId, ...FILTERS, ...view, bounds: null, selectedId: null, hoveredId: null, drawerOpen: false, lastStore: null, nearbyOpen: false }),
   setSearch: (search) => set({ search }),

@@ -7,5 +7,5 @@ export const DEFAULT_SCHEMA_FOR_TESTS: FieldDef[] = [
   ["owner_phone", "Owner Phone", "phone"], ["owner_email", "Owner Email", "email"], ["payee_name", "Payee Name", "text"],
 ].map(([key, label, type]) => ({
   key: key as string, label: label as string, type: type as FieldDef["type"], required: false, options: [],
-  source_column: null,
+  source_column: null, filterable: false, in_table: false,
 }));

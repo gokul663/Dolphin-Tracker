@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import { useUpdateProject } from "@/features/projects/api";
 import { storesApi } from "@/lib/api/resources";
 import type { FieldDefInput, FieldType, Project } from "@/lib/api/types";
 import { FIELD_TYPES, keyFromLabel, moveItem, schemaErrors } from "@/lib/validation/fields";
+import { FILTERABLE_FIELD_TYPES } from "@/features/stores/filters";
 
 interface Row extends FieldDefInput {
   /** Saved keys are locked: renaming one would orphan the values already stored under it. */
@@ -25,13 +27,16 @@ const toRows = (project: Project): Row[] =>
 const parseOptions = (text: string) => [...new Set(text.split(",").map((option) => option.trim()).filter(Boolean))];
 
 export function toSchema(rows: Row[]): FieldDefInput[] {
-  return rows.map(({ key, label, type, required, optionsText, source_column }) => ({
+  return rows.map(({ key, label, type, required, optionsText, source_column, filterable, in_table }) => ({
     key,
     label: label.trim(),
     type,
     required: Boolean(required),
     options: type === "select" ? parseOptions(optionsText) : [],
     source_column: source_column ?? null,
+    // Text, phone and email cannot be filters: switching to one of those turns the filter off.
+    filterable: Boolean(filterable) && FILTERABLE_FIELD_TYPES.has(type ?? "text"),
+    in_table: Boolean(in_table),
   }));
 }
 
@@ -68,7 +73,7 @@ export function SchemaEditor({ project }: { project: Project }) {
     setRows((current) => [
       ...current,
       { key: keyFromLabel("new field", current.map((row) => row.key)), label: "New field", type: "text", required: false,
-        options: [], source_column: null, saved: false, optionsText: "" },
+        options: [], source_column: null, filterable: false, in_table: false, saved: false, optionsText: "" },
     ]);
 
   const commit = async () => {
@@ -107,7 +112,7 @@ export function SchemaEditor({ project }: { project: Project }) {
         hint="Store name and address are always required. These are the extra fields every store in this project carries."
       />
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] text-sm">
+        <table className="w-full min-w-[860px] text-sm">
           <thead className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
             <tr className="text-left">
               <th className="p-2">Label</th>
@@ -115,6 +120,8 @@ export function SchemaEditor({ project }: { project: Project }) {
               <th className="p-2">Type</th>
               <th className="p-2">Options (comma-separated)</th>
               <th className="p-2 text-center">Required</th>
+              <th className="p-2 text-center" title="Offer it in the Stores tab's More Filters (number, date and select fields)">Filter</th>
+              <th className="p-2 text-center" title="Show it as a sortable column of the stores table">Column</th>
               <th className="p-2" />
             </tr>
           </thead>
@@ -147,6 +154,7 @@ export function SchemaEditor({ project }: { project: Project }) {
                       ))}
                     </SelectContent>
                   </Select>
+                  {row.saved && <ValueCheck projectId={project.id} fieldKey={row.key} type={row.type ?? "text"} label={row.label} />}
                 </td>
                 <td className="p-2">
                   <Input
@@ -162,6 +170,22 @@ export function SchemaEditor({ project }: { project: Project }) {
                     aria-label={`${row.label} is required`}
                     checked={Boolean(row.required)}
                     onCheckedChange={(checked) => patch(index, { required: checked === true })}
+                  />
+                </td>
+                <td className="p-2 pt-4 text-center">
+                  <Checkbox
+                    aria-label={`Filter by ${row.label}`}
+                    title={FILTERABLE_FIELD_TYPES.has(row.type ?? "text") ? undefined : "Only number, date and select fields can be filters"}
+                    disabled={!FILTERABLE_FIELD_TYPES.has(row.type ?? "text")}
+                    checked={Boolean(row.filterable) && FILTERABLE_FIELD_TYPES.has(row.type ?? "text")}
+                    onCheckedChange={(checked) => patch(index, { filterable: checked === true })}
+                  />
+                </td>
+                <td className="p-2 pt-4 text-center">
+                  <Checkbox
+                    aria-label={`Show ${row.label} as a column`}
+                    checked={Boolean(row.in_table)}
+                    onCheckedChange={(checked) => patch(index, { in_table: checked === true })}
                   />
                 </td>
                 <td className="whitespace-nowrap p-2">
@@ -220,5 +244,26 @@ export function SchemaEditor({ project }: { project: Project }) {
         <p className="mt-2">The values stay stored but are hidden from the Stores tab and the CSV export.</p>
       </ConfirmDialog>
     </Card>
+  );
+}
+
+/** For a saved field set to number or date: how many of the values already stored cannot be read that way (imported
+ *  sheets keep text such as "TBD"). Nothing is rewritten; filters skip those values and sorting puts them last. */
+function ValueCheck({ projectId, fieldKey, type, label }: { projectId: string; fieldKey: string; type: string; label: string }) {
+  const typed = type === "number" || type === "date";
+  const check = useQuery({
+    queryKey: ["field-check", projectId, fieldKey, type],
+    queryFn: () => storesApi.fieldCheck(projectId, fieldKey, type),
+    enabled: typed,
+    staleTime: 60_000,
+  });
+  if (!typed || !check.data || check.data.unreadable === 0) return null;
+  const { filled, unreadable, examples } = check.data;
+  return (
+    <p className="mt-1 max-w-56 text-xs text-amber-800" role="status" aria-label={`${label}: values that are not a ${type}`}>
+      {unreadable} of {filled} stored values are not a {type}
+      {examples.length > 0 && <> (e.g. {examples.map((example) => `"${example}"`).join(", ")})</>}. They stay as they are; filters
+      skip them and sorting puts them last.
+    </p>
   );
 }

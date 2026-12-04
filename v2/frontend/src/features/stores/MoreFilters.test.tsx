@@ -69,11 +69,11 @@ beforeEach(() => {
 });
 
 describe("More Filters panel", () => {
-  it("keeps the most used filters in the bar, Tag and both registration dates included, in Title Case", async () => {
+  it("keeps the most used filters in the bar, Tag, the sign-up date and both registration dates included, in Title Case", async () => {
     renderMap();
     const bar = await screen.findByRole("group", { name: "Filters" });
     expect(within(bar).getAllByRole("button").map((button) => button.textContent?.replace("no values", "").trim())).toEqual([
-      "Status", "State", "City", "DMA", "DD Code", "Tag", "First Registration Date", "Last Registration Date", "More Filters",
+      "Status", "State", "City", "DMA", "DD Code", "Tag", "Sign-Up Date", "First Registration Date", "Last Registration Date", "More Filters",
     ]);
   });
 
@@ -90,7 +90,7 @@ describe("More Filters panel", () => {
     const body = within(panel).getByRole("region", { name: "Work" });
     expect(body.id).toBe(work.getAttribute("aria-controls"));
     expect(within(body).getAllByRole("group").map((group) => group.getAttribute("aria-labelledby") && document.getElementById(group.getAttribute("aria-labelledby")!)!.textContent)).toEqual([
-      "Installer", "Technician", "Install Type", "Route", "Visits", "Tag", "Review Notes",
+      "Sign-Up Date", "Installer", "Technician", "Install Type", "Route", "Visits", "Tag", "Review Notes",
     ]);
     // The project's tags (even unused), then "No tag".
     expect(within(within(body).getByRole("group", { name: "Tag" })).getAllByRole("checkbox").map((box) => box.getAttribute("aria-label"))).toEqual([

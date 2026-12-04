@@ -47,17 +47,18 @@ export function StoresFullPage({ view }: { view: "map" | "states" }) {
   const ranges = useStoresUi((state) => state.ranges);
   const near = useStoresUi((state) => state.near);
   const numbers = useStoresUi((state) => state.numbers);
+  const fieldFilters = useStoresUi((state) => state.fields);
   // The link's filters, once, when the page opens.
   useEffect(() => ui.loadView(projectId, viewFromParams(params)), [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = ui.projectId === projectId;
   // Every change goes back into the address bar.
   useEffect(() => {
-    if (ready) setParams(viewToParams({ search: ui.search, facets: ui.facets, unit: ui.unit, needsAttention, ranges, near, numbers }), { replace: true });
-  }, [ready, ui.search, ui.facets, ui.unit, needsAttention, ranges, near, numbers, setParams]);
+    if (ready) setParams(viewToParams({ search: ui.search, facets: ui.facets, unit: ui.unit, needsAttention, ranges, near, numbers, fields: fieldFilters }), { replace: true });
+  }, [ready, ui.search, ui.facets, ui.unit, needsAttention, ranges, near, numbers, fieldFilters, setParams]);
 
   const selection = useMemo(
-    () => toStoreFilters(ui.facets, ui.search, needsAttention, { ranges, near, numbers }),
-    [ui.facets, ui.search, needsAttention, ranges, near, numbers],
+    () => toStoreFilters(ui.facets, ui.search, needsAttention, { ranges, near, numbers, fields: fieldFilters }),
+    [ui.facets, ui.search, needsAttention, ranges, near, numbers, fieldFilters],
   );
   const circle = useMemo(() => (near ? { lat: near.lat, lng: near.lng, radiusMiles: near.radius, label: near.address } : null), [near]);
   const filters: StoreFilters = useMemo(() => ({ ...selection, sort: "store_name", dir: "asc" }), [selection]);
@@ -87,7 +88,7 @@ export function StoresFullPage({ view }: { view: "map" | "states" }) {
       </div>
       <BucketChips options={options.data?.bucket} selected={ui.facets.bucket} onToggle={(bucket) => ui.toggleFacet("bucket", bucket)} />
       <StoresToolbar project={project.data} filters={filters}>
-        <FilterBar options={options.data} facets={ui.facets} onToggle={ui.toggleFacet} />
+        <FilterBar options={options.data} facets={ui.facets} onToggle={ui.toggleFacet} schema={project.data.field_schema} />
       </StoresToolbar>
       {view === "map" ? (
         <MapView

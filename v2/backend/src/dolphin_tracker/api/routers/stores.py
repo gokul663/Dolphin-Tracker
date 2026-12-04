@@ -10,6 +10,7 @@ from dolphin_tracker.api.schemas import (
     AppendResult,
     AppendStops,
     ExternalIdSet,
+    FieldCheck,
     HardwareCounts,
     Pin,
     ProgressUpdate,
@@ -28,10 +29,11 @@ from dolphin_tracker.domain.auth import (
     Principal,
     store_edit_problem,
 )
-from dolphin_tracker.domain.models import ScreenStatus, Stop
+from dolphin_tracker.domain.models import FieldType, ScreenStatus, Stop
 from dolphin_tracker.domain.statuses import StatusBucket
 from dolphin_tracker.services.stores import (
     COMPARISON_PATTERN,
+    FIELD_FILTER_PATTERN,
     Bounds,
     Near,
     ScreenPage,
@@ -39,6 +41,7 @@ from dolphin_tracker.services.stores import (
     StoreQuery,
     StoreService,
     parse_comparison,
+    parse_field_filters,
 )
 from dolphin_tracker.services.uploads import UploadService
 
@@ -91,6 +94,13 @@ def store_query(
     first_registered_to: DayParam = "",
     last_registered_from: DayParam = "",
     last_registered_to: DayParam = "",
+    source_date_from: DayParam = "",
+    source_date_to: DayParam = "",
+    field: Annotated[
+        list[Annotated[str, Query(pattern=FIELD_FILTER_PATTERN)]] | None,
+        Query(description='Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a '
+                          'YYYY-MM-DD day, or is an option ("" = no value)'),
+    ] = None,
     near_lat: Annotated[
         float | None, Query(ge=-90, le=90, description="Nearby: with near_lng and radius_miles")
     ] = None,
@@ -121,7 +131,8 @@ def store_query(
         mounts_needed=parse_comparison(mounts_needed), mounts_installed=parse_comparison(mounts_installed),
         committed_over_installed=committed_over_installed or [], tag=tag or [],
         first_registered_from=first_registered_from, first_registered_to=first_registered_to,
-        last_registered_from=last_registered_from, last_registered_to=last_registered_to, near=near,
+        last_registered_from=last_registered_from, last_registered_to=last_registered_to,
+        source_date_from=source_date_from, source_date_to=source_date_to, fields=parse_field_filters(field), near=near,
         q=q, sort=sort, dir=dir,
         needs_attention=needs_attention,
     )
@@ -245,6 +256,43 @@ def stores_by_state(
 def field_usage(project_id: str, service: ServiceDep) -> dict[str, int]:
     """Stores with a value, per extra-field key (whole project, like pins)."""
     return service.field_usage(project_id)
+
+
+@router.get("/field-check", response_model=FieldCheck)
+def field_check(
+    project_id: str,
+    service: ServiceDep,
+    key: Annotated[str, Query(pattern=r"^[a-z][a-z0-9_]{0,63}$")],
+    type: FieldType,  # noqa: A002 - the API's word
+) -> dict:
+    """How the values stored under one extra field read as `type` (Settings, before changing a field's type)."""
+    return service.field_check(project_id, key, type)
+
+
+@router.get("/export-screens.csv", response_class=Response, responses={200: {"content": {"text/csv": {}}}})
+def export_screens_csv(
+    project_id: str,
+    service: ServiceDep,
+    query: QueryDep,
+    screen_filters: Annotated[
+        bool, Query(description="As the Screens view: status, group, DD code and size pick the screens themselves")
+    ] = False,
+    format: Annotated[str, Query(pattern="^(csv|tsv)$", description="tsv: tab-separated, to paste")] = "csv",  # noqa: A002
+) -> Response:
+    """One row per screen (DD code) with its store's details repeated, under the same filters and order."""
+    try:
+        body = service.export_screens(
+            project_id, query, screen_filters=screen_filters, delimiter="\t" if format == "tsv" else ",",
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    if format == "tsv":
+        return Response(content=body, media_type="text/tab-separated-values; charset=utf-8")
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="screens-{project_id}.csv"'},
+    )
 
 
 @router.get("/export.csv", response_class=Response, responses={200: {"content": {"text/csv": {}}}})

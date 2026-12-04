@@ -48,7 +48,7 @@ import type {
   RoutePlanCreate,
   RoutePlanUpdate,
   Visit,
-  VisitInput, OverwriteField, ReviewAdd, OverwriteResult, PaList, ReviewItem, ReviewPage, OtherPaScreen, OtherPaPage, LogPage, UploadList, SyncResult, PopulateResult, StoreOverview, DayInsert, DayLockSet, StopMove, StopMark, InsertOptions, InsertQuery, StorePage, ScreenPage, PlaceHit, InstallerSave, InstallerSaved, InstallerWorkReport, ScreenSheetResult } from "@/lib/api/types";
+  VisitInput, OverwriteField, ReviewAdd, OverwriteResult, PaList, ReviewItem, ReviewPage, OtherPaScreen, OtherPaPage, LogPage, UploadList, SyncResult, PopulateResult, StoreOverview, DayInsert, DayLockSet, StopMove, StopMark, InsertOptions, InsertQuery, StorePage, ScreenPage, FieldCheck, PlaceHit, InstallerSave, InstallerSaved, InstallerWorkReport, ScreenSheetResult } from "@/lib/api/types";
 import type { StorePageParams } from "@/lib/api/keys";
 import type { StatusBucket } from "@/lib/status";
 import type { StoreComment, StoreCommentInput } from "@/lib/api/types";
@@ -97,6 +97,11 @@ export interface StoreFilters {
   first_registered_to?: string;
   last_registered_from?: string;
   last_registered_to?: string;
+  /** The store's sign-up date (the sheet's Date column), YYYY-MM-DD, inclusive. */
+  source_date_from?: string;
+  source_date_to?: string;
+  /** Filters on the project's extra fields: "<key>:gt:5", "<key>:from:2025-01-01", "<key>:is:North" (repeatable). */
+  field?: string[];
   /** Nearby: stores within `radius_miles` of the point (all three, or none). */
   near_lat?: number;
   near_lng?: number;
@@ -139,6 +144,9 @@ function storeQuery(filters: StoreFilters) {
     first_registered_to: filters.first_registered_to || undefined,
     last_registered_from: filters.last_registered_from || undefined,
     last_registered_to: filters.last_registered_to || undefined,
+    source_date_from: filters.source_date_from || undefined,
+    source_date_to: filters.source_date_to || undefined,
+    field: filters.field?.length ? filters.field : undefined,
     near_lat: filters.near_lat,
     near_lng: filters.near_lng,
     radius_miles: filters.radius_miles,
@@ -228,6 +236,13 @@ export const storesApi = {
   /** A plain URL for an <a download> link: the browser streams the CSV itself. */
   exportUrl: (projectId: string, filters: StoreFilters) =>
     apiUrl(`/projects/${enc(projectId)}/stores/export.csv`, storeQuery(filters)),
+  /** One row per screen (DD code) with the store's details repeated. `screenFilters`: as the Screens view, status,
+   *  group, DD code and size pick the screens themselves; `tsv` gives tab-separated text to paste. */
+  exportScreensUrl: (projectId: string, filters: StoreFilters, screenFilters: boolean, format: "csv" | "tsv" = "csv") =>
+    apiUrl(`/projects/${enc(projectId)}/stores/export-screens.csv`, { ...storeQuery(filters), screen_filters: screenFilters || undefined, format }),
+  /** How the values stored under an extra field read as a type (Settings, before a type change). */
+  fieldCheck: (projectId: string, key: string, type: string) =>
+    api<FieldCheck>(`/projects/${enc(projectId)}/stores/field-check`, { query: { key, type } }),
   get: (projectId: string, uid: string) => api<Stop>(`/projects/${enc(projectId)}/stores/${enc(uid)}`),
   updateDetails: (projectId: string, uid: string, body: StoreDetailsUpdate) =>
     api<Stop>(`/projects/${enc(projectId)}/stores/${enc(uid)}`, { method: "PATCH", body }),

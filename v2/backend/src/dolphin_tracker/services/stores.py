@@ -22,12 +22,16 @@ from dolphin_tracker.domain.cursors import encode_cursor, offset_from_cursor
 from dolphin_tracker.domain.device import split_codes, venue_code_key
 from dolphin_tracker.domain.device_sync import packed_screens, shown_location, store_with_code
 from dolphin_tracker.domain.errors import ConflictError, NotFoundError, ValidationFailed
+from dolphin_tracker.domain.field_values import read_date, read_number
 from dolphin_tracker.domain.import_mapping import clean_mapping, dedupe_key_address, single_pa, split_duplicates
 from dolphin_tracker.domain.lists import best_spellings, name_key
 from dolphin_tracker.domain.models import (
+    FILTERABLE_TYPES,
     PENDING_STATUSES,
     PROGRESS_FIELDS,
     STATUS_PRECEDENCE,
+    FieldDef,
+    FieldType,
     NeedsAttention,
     Project,
     RoutingStatus,
@@ -41,7 +45,13 @@ from dolphin_tracker.domain.models import (
 )
 from dolphin_tracker.domain.parsing import clean_cell
 from dolphin_tracker.domain.route_optimizer import haversine, state_key
-from dolphin_tracker.domain.schema import coerce_fields, validate_fields, validate_stop_inputs, with_sheet_fields
+from dolphin_tracker.domain.schema import (
+    coerce_fields,
+    is_blank,
+    validate_fields,
+    validate_stop_inputs,
+    with_sheet_fields,
+)
 from dolphin_tracker.domain.search import matches, search_text
 from dolphin_tracker.domain.statuses import (
     BUCKET_OF,
@@ -91,6 +101,8 @@ NUMBER_FILTERS = ("screens_committed", "screens_installed", "mounts_needed", "mo
 YES, NO = "Yes", "No"
 # The date-range filters on the screens' device data: each is a `<name>_from` / `<name>_to` pair on the query.
 REGISTRATION_RANGES = ("first_registered", "last_registered")
+# The store's sign-up date (the sheet's Date column, `source_date`): the same `_from` / `_to` pair.
+SIGN_UP_RANGE = "source_date"
 NEEDS_MOUNT, NO_MOUNT_NEEDED = "Needs mount", "No mount needed"
 FULFILLED, NOT_FULFILLED, NO_COMMITMENT = "Fulfilled", "Not fulfilled", "No commitment"
 # Reads as done (Completed or Offline) but has fewer screen rows than the sheet committed.
@@ -255,6 +267,94 @@ def parse_comparison(text: str | None) -> Comparison | None:
     return Comparison(op, int(value))
 
 
+# An extra-field filter on the query: `<key>:<op>:<value>`. Number fields take gt / lt / eq, date fields from / to
+# (YYYY-MM-DD, inclusive), select fields `is` (repeat it for several options; "" picks stores with no value).
+FIELD_FILTER_PATTERN = r"^[a-z][a-z0-9_]{0,63}:(gt|lt|eq|from|to|is):.{0,200}$"
+FIELD_OPS: dict[FieldType, frozenset[str]] = {
+    FieldType.NUMBER: frozenset({"gt", "lt", "eq"}),
+    FieldType.DATE: frozenset({"from", "to"}),
+    FieldType.SELECT: frozenset({"is"}),
+}
+DAY_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+@dataclass(frozen=True)
+class FieldFilter:
+    key: str
+    op: str
+    value: str
+
+
+def parse_field_filters(texts: list[str] | None) -> list[FieldFilter]:
+    """`["visits:gt:3", "region:is:North"]` → FieldFilters. The router has checked the shape already."""
+    filters = []
+    for text in texts or []:
+        key, _, rest = text.partition(":")
+        op, _, value = rest.partition(":")
+        filters.append(FieldFilter(key, op, value))
+    return filters
+
+
+def check_field_filters(project: Project, filters: list[FieldFilter]) -> dict[str, FieldDef]:
+    """The schema field of each filtered key; a key that is not a filterable field, an operator its type does not
+    take, or a value that is not a number / a day is refused (ValueError, a 400)."""
+    by_key = {field.key: field for field in project.field_schema}
+    used: dict[str, FieldDef] = {}
+    for item in filters:
+        field = by_key.get(item.key)
+        if field is None or not field.filterable or field.type not in FILTERABLE_TYPES:
+            raise ValueError(f"'{item.key}' is not a filter of this project")
+        if item.op not in FIELD_OPS[field.type]:
+            raise ValueError(f"{field.label}: a {field.type.value} field cannot be filtered with '{item.op}'")
+        if field.type == FieldType.NUMBER and read_number(item.value) is None:
+            raise ValueError(f"{field.label}: '{item.value}' is not a number")
+        if field.type == FieldType.DATE and not DAY_PATTERN.fullmatch(item.value):
+            raise ValueError(f"{field.label}: use a YYYY-MM-DD day")
+        used[item.key] = field
+    return used
+
+
+def field_text(stop: Stop, key: str) -> str:
+    value = stop.fields.get(key)
+    return "" if is_blank(value) else str(value).strip()
+
+
+def field_matches(stop: Stop, field: FieldDef, filters: list[FieldFilter]) -> bool:
+    """A store against every filter on one extra field. Options of a select are OR'ed; a number's comparisons and a
+    date's two ends are AND'ed. A value that cannot be read as the field's type never matches a number or a date."""
+    value = stop.fields.get(field.key)
+    if field.type == FieldType.SELECT:
+        return field_text(stop, field.key) in {item.value for item in filters}
+    if field.type == FieldType.NUMBER:
+        number = read_number(value)
+        if number is None:
+            return False
+        for item in filters:
+            wanted = read_number(item.value)
+            assert wanted is not None  # checked
+            if not {"gt": number > wanted, "lt": number < wanted, "eq": number == wanted}[item.op]:
+                return False
+        return True
+    day = read_date(value)
+    if day is None:
+        return False
+    return all(day >= item.value if item.op == "from" else day <= item.value for item in filters)
+
+
+def typed_field_value(field: FieldDef | None, value: Any) -> Any:
+    """How an extra field sorts: numbers and days by what they stand for (before any unreadable text), else as
+    text. None for a blank."""
+    if is_blank(value):
+        return None
+    if field is not None and field.type == FieldType.NUMBER and (number := read_number(value)) is not None:
+        return (0, number)
+    if field is not None and field.type == FieldType.DATE and (day := read_date(value)) is not None:
+        return (0, day)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return (0, value)
+    return (1, str(value).strip().lower())
+
+
 def number_value(stop: Stop, name: str) -> int:
     """The number a number filter compares: committed Dolphin screens + store TVs, screen rows on the wall, mounts
     to bring, mounts used (typed-over or worked out). A blank count is 0."""
@@ -302,6 +402,11 @@ class StoreQuery:
     first_registered_to: str = ""
     last_registered_from: str = ""
     last_registered_to: str = ""
+    # The sign-up date (`source_date`), YYYY-MM-DD, inclusive, "" = open end.
+    source_date_from: str = ""
+    source_date_to: str = ""
+    # Filters on the project's extra fields (those marked filterable in Settings).
+    fields: list[FieldFilter] = field(default_factory=list)
     near: Near | None = None
     needs_attention: bool = False  # only stores added without a name or a verified address
     q: str = ""
@@ -311,6 +416,10 @@ class StoreQuery:
     def without(self, name: str) -> StoreQuery:
         """The same query with one filter cleared (facet counts, the top-states chart)."""
         return replace(self, **{name: []})
+
+    def without_field(self, key: str) -> StoreQuery:
+        """The same query with the filters on one extra field cleared (that field's option counts)."""
+        return replace(self, fields=[item for item in self.fields if item.key != key])
 
 
 def pa_values(stop: Stop, project: Project) -> list[str]:
@@ -395,10 +504,13 @@ def _natural(value: str) -> tuple:
     return tuple(int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", value))
 
 
-def _sort_value(stop: Stop, sort: str) -> Any:
+def _sort_value(stop: Stop, sort: str, field: FieldDef | None = None) -> Any:
     if sort.startswith("fields."):
-        value = stop.fields.get(sort.removeprefix("fields."))
-    elif sort == "screens":
+        return typed_field_value(field, stop.fields.get(sort.removeprefix("fields.")))
+    if sort == "source_date":  # by the day, whatever way the sheet wrote it; unreadable text after the days
+        day = read_date(stop.source_date)
+        return (0, day) if day else (None if is_blank(stop.source_date) else (1, stop.source_date.lower()))
+    if sort == "screens":
         value = len(stop.screens)
     elif sort in ("city", "state"):
         value = stop.place_city if sort == "city" else stop.place_state
@@ -492,6 +604,17 @@ class StoreService:
             stops = [stop for stop in stops if _matches(stop, needle)]
         if query.needs_attention:
             stops = [stop for stop in stops if stop.needs_attention]
+        if query.source_date_from or query.source_date_to:
+            start, end = query.source_date_from, query.source_date_to
+            stops = [
+                stop for stop in stops
+                if (day := read_date(stop.source_date)) and (not start or day >= start) and (not end or day <= end)
+            ]
+        if query.fields:
+            fields = check_field_filters(project, query.fields)
+            for key, spec in fields.items():
+                mine = [item for item in query.fields if item.key == key]
+                stops = [stop for stop in stops if field_matches(stop, spec, mine)]
         for which in REGISTRATION_RANGES:
             start, end = getattr(query, f"{which}_from"), getattr(query, f"{which}_to")
             if start or end:
@@ -508,7 +631,8 @@ class StoreService:
         sort = query.sort or "store_name"
         if sort not in SORT_KEYS and not sort.startswith("fields."):
             raise ValueError(f"Unknown sort {sort!r}")
-        if sort.startswith("fields.") and sort.removeprefix("fields.") not in {f.key for f in project.field_schema}:
+        sort_field = next((f for f in project.field_schema if f.key == sort.removeprefix("fields.")), None)
+        if sort.startswith("fields.") and sort_field is None:
             raise ValueError(f"Unknown sort field {sort!r}")
         if query.dir not in ("asc", "desc"):
             raise ValueError("dir must be asc or desc")
@@ -521,7 +645,7 @@ class StoreService:
             if sort == "distance" and near is not None:
                 miles = distance_miles(stop, near)
                 return None if miles is None else (0, miles)
-            return _sort_value(stop, sort)
+            return _sort_value(stop, sort, sort_field)
 
         # Stable two-step sort: a deterministic tie-break first, then the requested key; blanks always last.
         stops.sort(key=lambda stop: (_natural(stop.display_id), stop.uid))
@@ -677,7 +801,44 @@ class StoreService:
             else:
                 ordered = sorted(counts, key=lambda value: (value == "", _natural(value)))
             result[name] = [{"value": value, "count": counts[value]} for value in ordered]
+        result["fields"] = self._field_options(project, list(everything), query)
         return result
+
+    def _field_options(self, project: Project, everything: list[Stop], query: StoreQuery) -> dict[str, list[dict]]:
+        """Per filterable select field, its options with store counts under every other filter: the schema's options
+        in their order (count 0 included), values no longer among them, then "" (no value) when stores have none."""
+        result: dict[str, list[dict]] = {}
+        for spec in project.field_schema:
+            if not spec.filterable or spec.type != FieldType.SELECT:
+                continue
+            counts = Counter(field_text(stop, spec.key) for stop in self._filter(project, list(everything),
+                                                                                    query.without_field(spec.key)))
+            stale = sorted((value for value in counts if value and value not in spec.options), key=_natural)
+            ordered = [*spec.options, *stale, *([""] if counts[""] else [])]
+            result[spec.key] = [{"value": value, "count": counts[value]} for value in ordered]
+        return result
+
+    def field_check(self, project_id: str, key: str, type_: FieldType) -> dict[str, Any]:
+        """How the values stored under one extra field read as `type_` (Settings, before changing a field's type or
+        making it a filter): stores with a value, how many cannot be read, and a few of those as examples."""
+        self._project(project_id)
+        filled = unreadable = 0
+        examples: list[str] = []
+        for row in self._stores.list_projected(project_id, ("fields",)):
+            value = (row.get("fields") or {}).get(key)
+            if is_blank(value):
+                continue
+            filled += 1
+            readable = {
+                FieldType.NUMBER: lambda v: read_number(v) is not None,
+                FieldType.DATE: lambda v: read_date(v) is not None,
+            }.get(type_, lambda v: True)(value)
+            if not readable:
+                unreadable += 1
+                text = str(value).strip()
+                if len(examples) < 5 and text not in examples:
+                    examples.append(text[:60])
+        return {"filled": filled, "unreadable": unreadable, "examples": examples}
 
     def by_state(
         self,
@@ -783,6 +944,64 @@ class StoreService:
                 (MISMATCH_IGNORED.lower() if stop.mismatch_ignored else "yes") if stop.screen_mismatch else "no",
             ]
             writer.writerow([_csv_cell(value) for value in row])
+        return buffer.getvalue()
+
+    def export_screens(
+        self, project_id: str, query: StoreQuery | None = None, *, screen_filters: bool = False,
+        delimiter: str = ",",
+    ) -> str:
+        """One row per screen (DD code), with its store's details repeated on each: the stores the filters keep, in
+        the list's order. A store without screen rows still gets one row (blank screen columns), so no location is
+        left out. `screen_filters`: as the Screens view, the status, group, DD code and size filters pick the screens
+        themselves rather than whole stores. `delimiter` "\t" gives text ready to paste into a spreadsheet."""
+        project = self._project(project_id)
+        query = query or StoreQuery()
+        schema = project.field_schema
+        stores = query
+        if screen_filters:
+            stores = replace(query, **dict.fromkeys(SCREEN_FILTERS, []))
+        rest = [spec for spec in STORE_FIELDS if spec.name not in ("external_id", "store_name")]
+        header = [
+            "ID", "ExtID", "Store name", "CMS store name", "DD code", "Stick number", "Screen status", "Screen size",
+            "Screen kind", "Screen type", "CMS name", "Screen venue type", "Mount", "Needs mount", "Status changed at",
+            "First registered", "Last registered", "Store status",
+            *[spec.label for spec in rest], "Lat", "Lng", "Technician", "Tag", "Notes",
+            *[f.label for f in schema],
+        ]
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, delimiter=delimiter, lineterminator="\r\n")
+        writer.writerow(header)
+        for stop in self._query(project, stores):
+            screens: list[Screen | None] = (
+                [screen for screen in stop.screens if _screen_matches(screen, query)] if screen_filters
+                else list(stop.screens)
+            )
+            if not screens and not screen_filters:
+                screens = [None]
+            details = {spec.name: _csv_value(spec, getattr(stop, spec.name)) for spec in rest}
+            details["pa"] = details["pa"] or project.pa
+            store_part = [
+                *details.values(), "" if stop.lat is None else stop.lat, "" if stop.lng is None else stop.lng,
+                stop.installer_name, stop.tag, stop.comment, *[stop.fields.get(f.key, "") for f in schema],
+            ]
+            for screen in screens:
+                device = screen.device if screen else None
+                screen_part = [""] * 13 if screen is None else [
+                    screen.venue_id, screen.stick_number, screen.status.value, screen.screen_size,
+                    "Dolphin screen" if screen.is_dolphin_screen else "Store TV", screen.screen_type, screen.cms_name,
+                    screen.venue_type,
+                    ("ceiling" if screen.has_ceiling_mount else "wall") if screen.has_mount else "",
+                    "yes" if screen.needs_mount else "no", screen.status_changed_at,
+                    device.first_registered if device else "", device.last_registered if device else "",
+                ]
+                row = [
+                    stop.display_id, stop.external_id, stop.store_name, stop.device.store_name if stop.device else "",
+                    *screen_part, stop.status.value, *store_part,
+                ]
+                cells = [_csv_cell(value) for value in row]
+                if delimiter == "\t":  # a tab or line break inside a cell would split it when pasted
+                    cells = [re.sub(r"[\t\r\n]+", " ", str(cell)) for cell in cells]
+                writer.writerow(cells)
         return buffer.getvalue()
 
     # ---- writes -------------------------------------------------------------------------------------------

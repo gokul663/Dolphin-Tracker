@@ -534,6 +534,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/stores/field-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Field Check
+         * @description How the values stored under one extra field read as `type` (Settings, before changing a field's type).
+         */
+        get: operations["field_check_api_projects__project_id__stores_field_check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/stores/export-screens.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Screens Csv
+         * @description One row per screen (DD code) with its store's details repeated, under the same filters and order.
+         */
+        get: operations["export_screens_csv_api_projects__project_id__stores_export_screens_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/stores/export.csv": {
         parameters: {
             query?: never;
@@ -1890,6 +1930,18 @@ export interface components {
             label: string;
         };
         /**
+         * FieldCheck
+         * @description How one extra field's stored values read as a type: stores with a value, how many cannot be read.
+         */
+        FieldCheck: {
+            /** Filled */
+            filled: number;
+            /** Unreadable */
+            unreadable: number;
+            /** Examples */
+            examples: string[];
+        };
+        /**
          * FieldDef
          * @description One entry of a project's field schema. Store name and address are fixed and not listed here.
          */
@@ -1909,6 +1961,16 @@ export interface components {
             options?: string[];
             /** Source Column */
             source_column?: string | null;
+            /**
+             * Filterable
+             * @default false
+             */
+            filterable?: boolean;
+            /**
+             * In Table
+             * @default false
+             */
+            in_table?: boolean;
         };
         /**
          * FieldDef
@@ -1930,6 +1992,16 @@ export interface components {
             options: string[];
             /** Source Column */
             source_column: string | null;
+            /**
+             * Filterable
+             * @default false
+             */
+            filterable: boolean;
+            /**
+             * In Table
+             * @default false
+             */
+            in_table: boolean;
         };
         /**
          * FieldType
@@ -5445,6 +5517,13 @@ export interface components {
             committed_over_installed: components["schemas"]["FilterOption"][];
             /** Tag */
             tag: components["schemas"]["FilterOption"][];
+            /**
+             * Fields
+             * @default {}
+             */
+            fields: {
+                [key: string]: components["schemas"]["FilterOption"][];
+            };
         };
         /**
          * StoreOverview
@@ -6603,6 +6682,12 @@ export interface operations {
                 last_registered_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 last_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_to?: string;
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
                 near_lng?: number | null;
@@ -6739,6 +6824,12 @@ export interface operations {
                 last_registered_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 last_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_to?: string;
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
                 near_lng?: number | null;
@@ -6837,6 +6928,12 @@ export interface operations {
                 last_registered_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 last_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_to?: string;
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
                 near_lng?: number | null;
@@ -6932,6 +7029,12 @@ export interface operations {
                 last_registered_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 last_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_to?: string;
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
                 near_lng?: number | null;
@@ -7027,6 +7130,12 @@ export interface operations {
                 last_registered_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 last_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_to?: string;
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
                 near_lng?: number | null;
@@ -7122,6 +7231,12 @@ export interface operations {
                 last_registered_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 last_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_to?: string;
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
                 near_lng?: number | null;
@@ -7220,6 +7335,12 @@ export interface operations {
                 last_registered_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 last_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_to?: string;
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
                 near_lng?: number | null;
@@ -7292,6 +7413,145 @@ export interface operations {
             };
         };
     };
+    field_check_api_projects__project_id__stores_field_check_get: {
+        parameters: {
+            query: {
+                key: string;
+                type: components["schemas"]["FieldType"];
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldCheck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_screens_csv_api_projects__project_id__stores_export_screens_csv_get: {
+        parameters: {
+            query?: {
+                /** @description As the Screens view: status, group, DD code and size pick the screens themselves */
+                screen_filters?: boolean;
+                /** @description tsv: tab-separated, to paste */
+                format?: string;
+                status?: components["schemas"]["ScreenStatus"][] | null;
+                /** @description Repeatable; empty value = unassigned */
+                installer?: string[] | null;
+                /** @description Repeatable; a store matches any of the values */
+                pa?: string[] | null;
+                /** @description Repeatable; a store matches any of the values */
+                state?: string[] | null;
+                /** @description Repeatable; a store matches any of the values */
+                city?: string[] | null;
+                /** @description Repeatable; a store matches any of the values */
+                dma?: string[] | null;
+                /** @description Repeatable; a store matches any of the values */
+                venue_type?: string[] | null;
+                /** @description Repeatable; any screen's venue id */
+                dd_code?: string[] | null;
+                /** @description Repeatable; any screen's size */
+                screen_size?: string[] | null;
+                /** @description Repeatable; "In route" or "Not in route" */
+                route?: string[] | null;
+                /** @description Repeatable; Visited, Partly visited, Not visited */
+                visit?: string[] | null;
+                /** @description Repeatable; the store's status group */
+                bucket?: components["schemas"]["StatusBucket"][] | null;
+                /** @description Repeatable; Technician, Self install, … */
+                install_type?: string[] | null;
+                /** @description Repeatable; a technician's name, "" = none */
+                technician?: string[] | null;
+                /** @description Repeatable; "Needs mount" or "No mount needed" */
+                mount?: string[] | null;
+                /** @description Repeatable; "Fulfilled", "Needs review", "Mismatch ignored", "Not fulfilled", "No commitment" */
+                fulfilled?: string[] | null;
+                /** @description Repeatable; "Has review notes" or "No review notes" */
+                review?: string[] | null;
+                /** @description A comparison with a whole number: "gt:2", "lt:3" or "eq:0" */
+                screens_committed?: string | null;
+                /** @description A comparison with a whole number: "gt:2", "lt:3" or "eq:0" */
+                screens_installed?: string | null;
+                /** @description A comparison with a whole number: "gt:2", "lt:3" or "eq:0" */
+                mounts_needed?: string | null;
+                /** @description A comparison with a whole number: "gt:2", "lt:3" or "eq:0" */
+                mounts_installed?: string | null;
+                /** @description Repeatable; "Yes" (fewer screens installed than committed) or "No" */
+                committed_over_installed?: string[] | null;
+                /** @description Repeatable; one of the project's tags, "" = no tag */
+                tag?: string[] | null;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                first_registered_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                first_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                last_registered_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                last_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_to?: string;
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                field?: string[] | null;
+                /** @description Nearby: with near_lng and radius_miles */
+                near_lat?: number | null;
+                near_lng?: number | null;
+                radius_miles?: number | null;
+                q?: string;
+                /** @description Only stores added without a name or a verified address */
+                needs_attention?: boolean;
+                /** @description a store attribute, status, installer, day, screens, tag, fields.<key>; distance (Nearby) */
+                sort?: string;
+                dir?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_csv_api_projects__project_id__stores_export_csv_get: {
         parameters: {
             query?: {
@@ -7348,6 +7608,12 @@ export interface operations {
                 last_registered_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 last_registered_to?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_from?: string;
+                /** @description YYYY-MM-DD, inclusive; empty = open */
+                source_date_to?: string;
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
                 near_lng?: number | null;

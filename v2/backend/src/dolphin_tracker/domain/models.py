@@ -142,6 +142,11 @@ class FieldType(StrEnum):
     EMAIL = "email"
 
 
+# The field types a filter can be built for: a comparison, a day range, or a pick from the options. Text, phone and
+# email are searched, not filtered.
+FILTERABLE_TYPES = frozenset({FieldType.NUMBER, FieldType.DATE, FieldType.SELECT})
+
+
 class FieldDef(ApiModel):
     """One entry of a project's field schema. Store name and address are fixed and not listed here."""
 
@@ -151,6 +156,10 @@ class FieldDef(ApiModel):
     required: bool = False
     options: list[str] = Field(default_factory=list)
     source_column: str | None = None
+    # Offered in the Stores tab's More Filters (number, date and select fields only; see FILTERABLE_TYPES).
+    filterable: bool = False
+    # Shown as a sortable column of the stores table.
+    in_table: bool = False
 
 
 class ScreenPrice(ApiModel):

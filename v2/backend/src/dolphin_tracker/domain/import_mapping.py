@@ -50,7 +50,9 @@ HEADER_MAP: dict[str, str] = {
     **dict.fromkeys(("pa", "pa_name", "principal_agent", "principal_agent_name"), "pa"),
     **dict.fromkeys(("dma", "dma_name", "market", "market_name"), "dma"),
     **dict.fromkeys(("venue_type", "venue", "site_type", "location_type"), "venue_type"),
-    "date": "source_date",
+    **dict.fromkeys(
+        ("date", "sign_up_date", "signup_date", "signed_up", "sign_up", "signup", "date_signed_up"), "source_date"
+    ),
     "status": STATUS,
     "shipment_device_status": STATUS_FALLBACK,
     **dict.fromkeys(

@@ -103,6 +103,13 @@ export async function fetchJson<T>(url: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** GET text from our API with the sign-in (a CSV or TSV export to copy). */
+export async function fetchText(url: string): Promise<string> {
+  const response = await send(url);
+  if (!response.ok) throw await toApiError(response);
+  return response.text();
+}
+
 /** Download a file from our API with the sign-in (a plain link would not carry it) and save it in the browser. */
 export async function downloadFile(url: string, filename: string): Promise<void> {
   const response = await send(url);

@@ -226,6 +226,16 @@ class StoreFilterOptions(ApiModel):
     # ("gt:2"), not listed here.
     committed_over_installed: list[FilterOption]  # "Yes" / "No"
     tag: list[FilterOption]  # every tag of the project (count may be 0), stale tags, then "" = no tag
+    # Per filterable select field (Settings → Store fields), its options with counts; "" = no value.
+    fields: dict[str, list[FilterOption]] = {}
+
+
+class FieldCheck(ApiModel):
+    """How one extra field's stored values read as a type: stores with a value, how many cannot be read."""
+
+    filled: int
+    unreadable: int
+    examples: list[str]  # a few of the unreadable values
 
 
 class StoreFieldSpec(ApiModel):

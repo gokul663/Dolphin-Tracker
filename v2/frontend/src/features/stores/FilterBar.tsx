@@ -10,7 +10,7 @@ import {
 import { facetDisabled, facetOptions, facetSummary, optionLabel } from "@/features/stores/filters";
 import { DateRangeFilter } from "@/features/stores/DateRangeFilter";
 import { INLINE_FACETS, MoreFilters } from "@/features/stores/MoreFilters";
-import type { ScreenStatus, StoreFilterOptions } from "@/lib/api/types";
+import type { FieldDef, ScreenStatus, StoreFilterOptions } from "@/lib/api/types";
 import { STATUS_META } from "@/lib/status";
 import { cn, FILTER_TRIGGER } from "@/lib/utils";
 import { DATE_RANGES, type Facet, type FacetSelection } from "@/stores/ui";
@@ -19,6 +19,8 @@ interface Props {
   options: StoreFilterOptions | undefined;
   facets: FacetSelection;
   onToggle: (facet: Facet, value: string) => void;
+  /** The project's extra fields: those marked Filter get a section in More Filters. */
+  schema?: readonly FieldDef[];
 }
 
 /** Short, fixed lists need no search box; every other filter gets one above its values. */
@@ -32,7 +34,7 @@ export const SHOWN_FACETS: readonly Facet[] = INLINE_FACETS;
 
 /** One dropdown per inline filter, then More filters; values come with store counts under the other filters. PA is
  *  left out while the project has a single PA (nothing to choose). */
-export function FilterBar({ options, facets, onToggle }: Props) {
+export function FilterBar({ options, facets, onToggle, schema = [] }: Props) {
   const shown = SHOWN_FACETS.filter(
     (facet) => !AS_CHIPS.has(facet) && !(facet === "pa" && (options?.pa?.length ?? 0) <= 1 && facets.pa.length === 0),
   );
@@ -63,7 +65,7 @@ export function FilterBar({ options, facets, onToggle }: Props) {
       {DATE_RANGES.map((name) => (
         <DateRangeFilter key={name} name={name} />
       ))}
-      <MoreFilters options={options} />
+      <MoreFilters options={options} schema={schema} />
     </div>
   );
 }

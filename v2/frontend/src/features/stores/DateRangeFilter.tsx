@@ -25,8 +25,12 @@ const samePreset = (range: DateRange, preset: RelativeRange) => isRelative(range
 export function DateRangeFilter({ name, wide = false }: { name: DateRangeFilter; wide?: boolean }) {
   const range = useStoresUi((state) => state.ranges[name]);
   const setRange = useStoresUi((state) => state.setRange);
+  return <DateRangeButton label={RANGE_LABELS[name]} range={range} onChange={(next) => setRange(name, next)} wide={wide} />;
+}
+
+/** The same picker for any day range: a project's own date field uses it too. */
+export function DateRangeButton({ label, range, onChange, wide = false }: { label: string; range: DateRange; onChange: (range: DateRange) => void; wide?: boolean }) {
   const [open, setOpen] = useState(false);
-  const label = RANGE_LABELS[name];
   const active = rangeActive(range);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -48,7 +52,7 @@ export function DateRangeFilter({ name, wide = false }: { name: DateRangeFilter;
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="glass w-[21rem] rounded-2xl p-0">
-        <DatePanel key={open ? "open" : "closed"} label={label} range={range} onChange={(next) => setRange(name, next)} onDone={() => setOpen(false)} />
+        <DatePanel key={open ? "open" : "closed"} label={label} range={range} onChange={onChange} onDone={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );

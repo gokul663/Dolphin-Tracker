@@ -6,14 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { DateRangeFilter } from "@/features/stores/DateRangeFilter";
-import { COMPARE_LABELS, FACET_LABELS, NUMBER_LABELS, RANGE_LABELS, facetOptions, optionLabel } from "@/features/stores/filters";
-import type { ScreenStatus, StoreFilterOptions } from "@/lib/api/types";
+import { DateRangeButton, DateRangeFilter } from "@/features/stores/DateRangeFilter";
+import { COMPARE_LABELS, FACET_LABELS, NUMBER_LABELS, RANGE_LABELS, facetOptions, filterableFields, optionLabel, rangeText } from "@/features/stores/filters";
+import type { FieldDef, FilterOption, ScreenStatus, StoreFilterOptions } from "@/lib/api/types";
 import { STATUS_META } from "@/lib/status";
 import { cn, FILTER_TRIGGER } from "@/lib/utils";
 import {
-  COMPARE_OPS, numberActive, rangeActive, useStoresUi,
-  type DateRangeFilter as RangeName, type DateRanges, type Facet, type FacetSelection, type NumberFilter, type NumberFilters,
+  activeFieldKeys, COMPARE_OPS, FIELD_NUMBER, fieldFilterActive, NO_RANGE, numberActive, rangeActive, toggleValue, useStoresUi,
+  type DateRangeFilter as RangeName, type DateRanges, type Facet, type FacetSelection, type FieldFilters, type NumberFilter, type NumberFilters,
 } from "@/stores/ui";
 
 type Entry = { facet: Facet } | { range: RangeName } | { number: NumberFilter };
@@ -34,6 +34,7 @@ export const PANEL_GROUPS: { title: string; entries: Entry[] }[] = [
   {
     title: "Work",
     entries: [
+      { range: "source_date" },
       { facet: "installer" }, { facet: "technician" }, { facet: "install_type" }, { facet: "route" }, { facet: "visit" }, { facet: "tag" },
       { facet: "review" },
     ],
@@ -47,10 +48,14 @@ const PANEL_ONLY = PANEL_GROUPS.flatMap((group) => group.entries).filter(
   (entry): entry is { facet: Facet } => "facet" in entry && entry.facet !== "bucket" && !INLINE_FACETS.includes(entry.facet),
 );
 
-/** Filters active in the panel and not in the bar: one per facet with something picked, one per number comparison. */
-export function panelActiveCount(facets: FacetSelection, numbers: NumberFilters): number {
-  return PANEL_ONLY.filter(({ facet }) => facets[facet].length > 0).length + Object.values(numbers).filter(numberActive).length;
+/** Filters active in the panel and not in the bar: one per facet with something picked, one per number comparison,
+ *  one per extra field filtered. */
+export function panelActiveCount(facets: FacetSelection, numbers: NumberFilters, fields: FieldFilters = {}): number {
+  return PANEL_ONLY.filter(({ facet }) => facets[facet].length > 0).length + Object.values(numbers).filter(numberActive).length + activeFieldKeys(fields).length;
 }
+
+/** The section of the project's own fields (Settings → Store fields, marked Filter). */
+const FIELDS_SECTION = "Store Fields";
 
 interface Selection {
   facets: FacetSelection;
@@ -92,7 +97,7 @@ const SEARCH_FROM = 8;
 /** "More Filters": a button with the number of active filters that live only in the panel, and the panel itself on
  *  the right, every filter grouped by kind in collapsible sections. Changes apply at once, as in the bar. The panel
  *  is not modal, so the list, map and chips behind it follow each change. */
-export function MoreFilters({ options }: { options: StoreFilterOptions | undefined }) {
+export function MoreFilters({ options, schema = [] }: { options: StoreFilterOptions | undefined; schema?: readonly FieldDef[] }) {
   const [open, setOpen] = useState(false);
   const [sections, setSections] = useState<Record<string, boolean>>({});
   const trigger = useRef<HTMLButtonElement>(null);
@@ -101,18 +106,24 @@ export function MoreFilters({ options }: { options: StoreFilterOptions | undefin
       facets: state.facets,
       ranges: state.ranges,
       numbers: state.numbers,
+      fields: state.fields,
       toggleFacet: state.toggleFacet,
       clearPanelFilters: state.clearPanelFilters,
     })),
   );
-  const count = panelActiveCount(ui.facets, ui.numbers);
-  const allActive = PANEL_GROUPS.reduce((sum, group) => sum + sectionActiveCount(group.title, ui), 0);
+  const fields = filterableFields(schema);
+  const fieldsActive = fields.filter((field) => fieldFilterActive(ui.fields[field.key])).length;
+  const count = panelActiveCount(ui.facets, ui.numbers, ui.fields);
+  const allActive = PANEL_GROUPS.reduce((sum, group) => sum + sectionActiveCount(group.title, ui), 0) + fieldsActive;
   // PA is offered only when the project has more than one (as the bar did).
   const hidden = (facet: Facet) => facet === "pa" && (options?.pa?.length ?? 0) <= 1 && ui.facets.pa.length === 0;
   const show = (next: boolean) => {
     if (next) {
       const stored = storedSections();
-      setSections(Object.fromEntries(PANEL_GROUPS.map((group) => [group.title, sectionActiveCount(group.title, ui) > 0 || stored[group.title] === true])));
+      setSections({
+        ...Object.fromEntries(PANEL_GROUPS.map((group) => [group.title, sectionActiveCount(group.title, ui) > 0 || stored[group.title] === true])),
+        [FIELDS_SECTION]: fieldsActive > 0 || stored[FIELDS_SECTION] === true,
+      });
     }
     setOpen(next);
   };
@@ -183,6 +194,13 @@ export function MoreFilters({ options }: { options: StoreFilterOptions | undefin
                 )}
               </PanelSection>
             ))}
+            {fields.length > 0 && (
+              <PanelSection title={FIELDS_SECTION} active={fieldsActive} open={sections[FIELDS_SECTION] === true} onToggle={() => toggleSection(FIELDS_SECTION)}>
+                {fields.map((field) => (
+                  <StoreFieldFilter key={field.key} field={field} options={options?.fields?.[field.key]} />
+                ))}
+              </PanelSection>
+            )}
           </div>
         </SheetContent>
       </Sheet>
@@ -335,3 +353,84 @@ function RangeField({ name }: { name: RangeName }) {
   );
 }
 
+
+/** A filter on one of the project's fields, by its type: a number comparison, a day range, or its options. */
+function StoreFieldFilter({ field, options }: { field: FieldDef; options: FilterOption[] | undefined }) {
+  const filter = useStoresUi((state) => state.fields[field.key]);
+  const setFieldFilter = useStoresUi((state) => state.setFieldFilter);
+  const id = useId();
+  const label = field.label;
+  if (field.type === "date") {
+    const range = filter?.kind === "date" ? filter.range : NO_RANGE;
+    return (
+      <div role="group" aria-labelledby={`${id}-label`} className="space-y-1.5">
+        <FieldLabel id={`${id}-label`} label={label} note={rangeActive(range) ? rangeText(range) : undefined} />
+        <DateRangeButton label={label} range={range} wide onChange={(next) => setFieldFilter(field.key, rangeActive(next) ? { kind: "date", range: next } : null)} />
+      </div>
+    );
+  }
+  if (field.type === "number") {
+    const comparison = filter?.kind === "number" ? filter : { kind: "number" as const, op: "gt" as const, value: "" };
+    const active = FIELD_NUMBER.test(comparison.value);
+    return (
+      <div role="group" aria-labelledby={`${id}-label`} className="space-y-1.5">
+        <FieldLabel id={`${id}-label`} label={label} note={active ? `${COMPARE_LABELS[comparison.op].symbol} ${comparison.value}` : undefined} />
+        <div className="flex items-center gap-2">
+          <Segmented
+            label={`${label}: comparison`}
+            options={COMPARE_OPS.map((op) => ({ value: op, text: COMPARE_LABELS[op].symbol, name: COMPARE_LABELS[op].name }))}
+            value={comparison.op}
+            onChange={(op) => setFieldFilter(field.key, { ...comparison, op })}
+            className="[&_button]:w-10 [&_button]:text-sm"
+          />
+          <Input
+            inputMode="decimal"
+            aria-label={`${label}: number`}
+            placeholder="Any"
+            value={comparison.value}
+            onChange={(event) => setFieldFilter(field.key, { ...comparison, value: event.target.value.replace(/[^\d.-]/g, "").slice(0, 20) })}
+            className="h-9 w-24 bg-white text-center tabular-nums"
+          />
+          {active && (
+            <Button variant="ghost" size="icon" aria-label={`Clear ${label}`} onClick={() => setFieldFilter(field.key, null)}>
+              <X />
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+  // A select field: its options with store counts; "" is stores with no value.
+  const selected = filter?.kind === "select" ? filter.values : [];
+  const listed = options ?? [];
+  const all = [...listed, ...selected.filter((value) => !listed.some((option) => option.value === value)).map((value) => ({ value, count: 0 }))];
+  const toggle = (value: string) => {
+    const values = toggleValue(selected, value);
+    setFieldFilter(field.key, values.length ? { kind: "select", values } : null);
+  };
+  return (
+    <div role="group" aria-labelledby={`${id}-label`} className="space-y-1.5">
+      <FieldLabel id={`${id}-label`} label={label} note={selected.length ? `${selected.length} picked` : undefined} />
+      {all.length === 0 ? (
+        <p className="text-xs text-slate-600">No values</p>
+      ) : (
+        <ul className={cn("-mx-1", all.length > SEARCH_FROM && "max-h-56 overflow-y-auto")}>
+          {all.map((option) => {
+            const optionId = `${id}-${option.value || "blank"}`;
+            const text = option.value || "(no value)";
+            const picked = selected.includes(option.value);
+            return (
+              <li key={option.value || "(blank)"} className={cn("flex min-h-9 items-center gap-2.5 rounded-md px-1.5 hover:bg-slate-900/[0.04]", picked && "bg-brand/[0.07]")}>
+                <Checkbox id={optionId} aria-label={`${label}: ${text}`} checked={picked} onCheckedChange={() => toggle(option.value)} />
+                <label htmlFor={optionId} className="flex min-w-0 flex-1 cursor-pointer items-center py-2 text-sm text-slate-800">
+                  <span className="truncate">{text}</span>
+                </label>
+                <span className="font-mono text-xs text-slate-600 tabular-nums">{option.count}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

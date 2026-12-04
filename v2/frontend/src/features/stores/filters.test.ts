@@ -7,6 +7,7 @@ import type { StoreFilterOptions } from "@/lib/api/types";
 import { NO_FACETS, NO_NUMBERS, NO_RANGES } from "@/stores/ui";
 
 const OPTIONS: StoreFilterOptions = {
+  fields: {},
   status: [{ value: "Upcoming", count: 2 }, { value: "Invitation Email Sent", count: 1 }],
   installer: [{ value: "Ann", count: 2 }, { value: "", count: 1 }],
   pa: [{ value: "North", count: 3 }],

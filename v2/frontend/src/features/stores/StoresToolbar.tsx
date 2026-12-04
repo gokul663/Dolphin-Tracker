@@ -1,8 +1,10 @@
-import { downloadFile } from "@/lib/api/client";
+import { downloadFile, fetchText } from "@/lib/api/client";
+import { storesApi } from "@/lib/api/resources";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { useCan } from "@/lib/auth/me";
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, Download, Plus, Search, Upload, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ClipboardCopy, Download, Plus, Search, Upload, X } from "lucide-react";
 import { AddStoreDialog } from "@/features/stores/AddStoreDialog";
 import { ImportWizard } from "@/features/imports/ImportWizard";
 import { Button } from "@/components/ui/button";
@@ -15,8 +17,8 @@ import type { StoreFilters } from "@/lib/api/resources";
 import type { Project, Stop } from "@/lib/api/types";
 import { useShallow } from "zustand/react/shallow";
 import { useStoresUi } from "@/stores/ui";
-import { anyFacet, anyNumber, anyRange, FACET_LABELS, nearChipLabel, numberChipLabel, optionLabel, rangeChipLabel } from "@/features/stores/filters";
-import { DATE_RANGES, NO_RANGE, NUMBER_FILTERS, numberActive, rangeActive, type Facet } from "@/stores/ui";
+import { anyFacet, anyField, anyNumber, anyRange, FACET_LABELS, fieldChipLabel, nearChipLabel, numberChipLabel, optionLabel, rangeChipLabel } from "@/features/stores/filters";
+import { activeFieldKeys, DATE_RANGES, NO_RANGE, NUMBER_FILTERS, numberActive, rangeActive, type Facet } from "@/stores/ui";
 import { cn } from "@/lib/utils";
 
 /** "Only stores in map view", then the ways in and out, for the status line above the search and filters: add one
@@ -46,17 +48,63 @@ export function StoresListActions({ project, filters, onAdded }: { project: Proj
         </Button>
           </>
         )}
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void downloadFile(storeExportUrl(project.id, filters), `${project.name}_stores.csv`).catch((error) => toast.error(error instanceof Error ? error.message : "Could not download"))}
-        >
-          <Download /> CSV
-        </Button>
+        <ExportMenu project={project} filters={filters} />
       </div>
       <AddStoreDialog project={project} open={adding} onClose={() => setAdding(false)} onAdded={onAdded} />
       {importing && <ImportWizard open appendTo={project} onClose={() => setImporting(false)} />}
     </div>
+  );
+}
+
+const failed = (fallback: string) => (error: unknown) => toast.error(error instanceof Error ? error.message : fallback);
+
+/** Exports of what the filters keep, in the list's order: one row per store, or one row per screen (DD code) with
+ *  its store's details repeated, as a file or copied to paste into a spreadsheet. In the Screens view the status,
+ *  DD code and size filters pick the screens themselves, as the table shows them. */
+function ExportMenu({ project, filters }: { project: Project; filters: StoreFilters }) {
+  const byScreen = useStoresUi((state) => state.unit === "screens");
+  const [copying, setCopying] = useState(false);
+  const screensCsv = () =>
+    void downloadFile(storesApi.exportScreensUrl(project.id, filters, byScreen), `${project.name}_screens.csv`).catch(failed("Could not download"));
+  const copyScreens = async () => {
+    setCopying(true);
+    try {
+      const pending = fetchText(storesApi.exportScreensUrl(project.id, filters, byScreen, "tsv"));
+      // Safari allows a clipboard write only within the click: hand it the item now, its text when it arrives.
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+        const blob = pending.then((body) => new Blob([body], { type: "text/plain" }));
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      } else await navigator.clipboard.writeText(await pending);
+      const text = await pending;
+      const rows = Math.max(0, text.trimEnd().split("\n").length - 1);
+      toast.success(`Copied ${rows} ${rows === 1 ? "row" : "rows"}: paste into a spreadsheet`);
+    } catch (error) {
+      failed("Could not copy")(error);
+    } finally {
+      setCopying(false);
+    }
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" aria-label="Export">
+          <Download /> Export <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuLabel className="text-xs font-normal text-slate-500">Everything the filters keep</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => void downloadFile(storeExportUrl(project.id, filters), `${project.name}_stores.csv`).catch(failed("Could not download"))}>
+          <Download /> Stores CSV <span className="ml-auto text-xs text-slate-500">a row per store</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={screensCsv}>
+          <Download /> Screens CSV <span className="ml-auto text-xs text-slate-500">a row per DD code</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={copying} onSelect={() => void copyScreens()}>
+          <ClipboardCopy /> {copying ? "Copying…" : "Copy screens"} <span className="ml-auto text-xs text-slate-500">to paste</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -90,6 +138,8 @@ export function StoresToolbar({
       setRange: state.setRange,
       numbers: state.numbers,
       setNumber: state.setNumber,
+      fields: state.fields,
+      setFieldFilter: state.setFieldFilter,
       near: state.near,
       setNear: state.setNear,
     })),
@@ -100,7 +150,7 @@ export function StoresToolbar({
     const timer = window.setTimeout(() => draft !== ui.search && ui.setSearch(draft), 250);
     return () => window.clearTimeout(timer);
   }, [draft]); // only the draft drives the debounce; `ui` is the stable store
-  const active = ui.search || anyFacet(ui.facets) || anyRange(ui.ranges) || anyNumber(ui.numbers) || ui.near || ui.onlyInView || ui.needsAttention;
+  const active = ui.search || anyFacet(ui.facets) || anyRange(ui.ranges) || anyNumber(ui.numbers) || anyField(ui.fields) || ui.near || ui.onlyInView || ui.needsAttention;
 
   // Everything narrowing the list, one chip each: the search text, every picked filter value (also the ones
   // without a drop-down, set from a link or a header bubble), and the two switches.
@@ -122,6 +172,11 @@ export function StoresToolbar({
       key: `number:${name}`,
       label: numberChipLabel(name, ui.numbers[name]),
       onRemove: () => ui.setNumber(name, { ...ui.numbers[name], value: "" }),
+    })),
+    ...activeFieldKeys(ui.fields).map((key) => ({
+      key: `field:${key}`,
+      label: fieldChipLabel(project.field_schema.find((field) => field.key === key)?.label ?? key, ui.fields[key]!),
+      onRemove: () => ui.setFieldFilter(key, null),
     })),
     ...(ui.near ? [{ key: "near", label: nearChipLabel(ui.near), onRemove: () => ui.setNear(null) }] : []),
     ...(ui.onlyInView ? [{ key: "view", label: "Only stores in map view", onRemove: () => ui.setOnlyInView(false) }] : []),

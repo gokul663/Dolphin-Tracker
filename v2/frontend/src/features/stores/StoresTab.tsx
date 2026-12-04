@@ -59,9 +59,10 @@ export function StoresTab() {
   const ranges = useStoresUi((state) => state.ranges);
   const near = useStoresUi((state) => state.near);
   const numbers = useStoresUi((state) => state.numbers);
+  const fieldFilters = useStoresUi((state) => state.fields);
   const selection = useMemo(
-    () => toStoreFilters(ui.facets, ui.search, needsAttention, { ranges, near, numbers }),
-    [ui.facets, ui.search, needsAttention, ranges, near, numbers],
+    () => toStoreFilters(ui.facets, ui.search, needsAttention, { ranges, near, numbers, fields: fieldFilters }),
+    [ui.facets, ui.search, needsAttention, ranges, near, numbers, fieldFilters],
   );
   // The distance sort exists only while Nearby is on.
   const sort = ui.sort === "distance" && !near ? "store_name" : ui.sort;
@@ -113,7 +114,7 @@ export function StoresTab() {
           <StoresListActions project={project} filters={filters} onAdded={open} />
         </div>
         <StoresToolbar project={project} filters={filters} onPick={open}>
-          <FilterBar options={options.data} facets={ui.facets} onToggle={ui.toggleFacet} />
+          <FilterBar options={options.data} facets={ui.facets} onToggle={ui.toggleFacet} schema={project.field_schema} />
         </StoresToolbar>
         {waitingCount > 0 && (
           <section aria-label="Matches in Needs review" className={cn("space-y-1.5 rounded-lg border px-3 py-2 text-sm text-cyan-900", DEVICE_TONE.panel)}>

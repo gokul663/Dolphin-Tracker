@@ -97,7 +97,15 @@ const SORT_KEYS: Record<string, string> = {
   installer_name: "installer_name",
   tag: "tag",
   distance: "distance",
+  source_date: "source_date",
 };
+
+/** A project field's value as the table shows it: numbers grouped ("1,200"), anything else as typed. */
+function fieldCell(value: unknown) {
+  if (value === null || value === undefined || value === "") return dash;
+  const text = typeof value === "number" ? value.toLocaleString() : String(value);
+  return <span className="truncate text-xs" title={text}>{text}</span>;
+}
 
 /** One dot per screen in its status colour: the row's mini status summary. */
 function ScreenDots({ stop }: { stop: Stop }) {
@@ -347,6 +355,12 @@ export function StoresTable(props: Props) {
           </FilterCell>
         ),
       }),
+      // The sheet's Date column: when the store signed up.
+      helper.accessor("source_date", {
+        header: "Sign-up date",
+        size: 96,
+        cell: (info) => (info.getValue() ? <span className="font-mono text-xs tabular-nums">{info.getValue()}</span> : dash),
+      }),
       helper.accessor((stop): string => stop.status, {
         id: "status",
         header: "Status",
@@ -442,6 +456,17 @@ export function StoresTable(props: Props) {
           );
         },
       }),
+      // The project's own fields marked Column in Settings; each sorts on the server by its type.
+      ...project.field_schema
+        .filter((field) => field.in_table)
+        .map((field) =>
+          helper.accessor((stop) => String(stop.fields?.[field.key] ?? ""), {
+            id: `fields.${field.key}`,
+            header: field.label,
+            size: field.type === "number" ? 90 : field.type === "date" ? 100 : 130,
+            cell: (info) => fieldCell(info.row.original.fields?.[field.key]),
+          }),
+        ),
       // Left out when the project hides its hardware cost (Settings).
       ...(project.hardware_costs.hidden
         ? []
@@ -454,7 +479,7 @@ export function StoresTable(props: Props) {
             }),
           ]),
     ],
-    [project.pa, project.hardware_costs, onOpen, onFilter, planNames, hidePa, distances], // the mutation object is stable per project
+    [project.pa, project.hardware_costs, project.field_schema, onOpen, onFilter, planNames, hidePa, distances], // the mutation object is stable per project
   );
 
   const table = useReactTable({ data: stops, columns, getCoreRowModel: getCoreRowModel(), manualSorting: true, getRowId: (stop) => stop.uid });

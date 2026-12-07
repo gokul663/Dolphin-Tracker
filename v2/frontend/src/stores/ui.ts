@@ -32,9 +32,9 @@ const COMPARISON = /^(gt|lt|eq):(\d{1,6})$/;
 /** "gt:2" for the API and the address bar; null while off. */
 export const comparisonParam = (comparison: NumberComparison) => (numberActive(comparison) ? `${comparison.op}:${Number(comparison.value)}` : null);
 
-/** Day ranges: the store's sign-up date (the sheet's Date column), and the screens' device data (a store matches when
- *  any screen registered within the range). */
-export const DATE_RANGES = ["source_date", "first_registered", "last_registered"] as const;
+/** Day ranges on the screens' device data: a store matches when any screen registered within the range. (A sign-up
+ *  date is a project field marked Filter in Settings.) */
+export const DATE_RANGES = ["first_registered", "last_registered"] as const;
 export type DateRangeFilter = (typeof DATE_RANGES)[number];
 /** An absolute range: YYYY-MM-DD, both inclusive; "" leaves that end open. */
 export interface DayRange {
@@ -51,7 +51,7 @@ export interface RelativeRange {
 export type DateRange = DayRange | RelativeRange;
 export type DateRanges = Record<DateRangeFilter, DateRange>;
 export const NO_RANGE: DayRange = { from: "", to: "" };
-export const NO_RANGES: DateRanges = { source_date: NO_RANGE, first_registered: NO_RANGE, last_registered: NO_RANGE };
+export const NO_RANGES: DateRanges = { first_registered: NO_RANGE, last_registered: NO_RANGE };
 export const isRelative = (range: DateRange): range is RelativeRange => "kind" in range && range.kind === "last";
 export const rangeActive = (range: DateRange) => (isRelative(range) ? range.n > 0 : Boolean(range.from || range.to));
 

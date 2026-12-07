@@ -12,8 +12,8 @@ import type { FieldDef, FilterOption, ScreenStatus, StoreFilterOptions } from "@
 import { STATUS_META } from "@/lib/status";
 import { cn, FILTER_TRIGGER } from "@/lib/utils";
 import {
-  activeFieldKeys, COMPARE_OPS, FIELD_NUMBER, fieldFilterActive, NO_RANGE, numberActive, rangeActive, toggleValue, useStoresUi,
-  type DateRangeFilter as RangeName, type DateRanges, type Facet, type FacetSelection, type FieldFilters, type NumberFilter, type NumberFilters,
+  COMPARE_OPS, FIELD_NUMBER, fieldFilterActive, NO_RANGE, numberActive, rangeActive, toggleValue, useStoresUi,
+  type DateRangeFilter as RangeName, type DateRanges, type Facet, type FacetSelection, type NumberFilter, type NumberFilters,
 } from "@/stores/ui";
 
 type Entry = { facet: Facet } | { range: RangeName } | { number: NumberFilter };
@@ -34,7 +34,6 @@ export const PANEL_GROUPS: { title: string; entries: Entry[] }[] = [
   {
     title: "Work",
     entries: [
-      { range: "source_date" },
       { facet: "installer" }, { facet: "technician" }, { facet: "install_type" }, { facet: "route" }, { facet: "visit" }, { facet: "tag" },
       { facet: "review" },
     ],
@@ -48,10 +47,10 @@ const PANEL_ONLY = PANEL_GROUPS.flatMap((group) => group.entries).filter(
   (entry): entry is { facet: Facet } => "facet" in entry && entry.facet !== "bucket" && !INLINE_FACETS.includes(entry.facet),
 );
 
-/** Filters active in the panel and not in the bar: one per facet with something picked, one per number comparison,
- *  one per extra field filtered. */
-export function panelActiveCount(facets: FacetSelection, numbers: NumberFilters, fields: FieldFilters = {}): number {
-  return PANEL_ONLY.filter(({ facet }) => facets[facet].length > 0).length + Object.values(numbers).filter(numberActive).length + activeFieldKeys(fields).length;
+/** Filters active in the panel and not in the bar: one per facet with something picked, one per number comparison.
+ *  (The project's own fields are in the bar too.) */
+export function panelActiveCount(facets: FacetSelection, numbers: NumberFilters): number {
+  return PANEL_ONLY.filter(({ facet }) => facets[facet].length > 0).length + Object.values(numbers).filter(numberActive).length;
 }
 
 /** The section of the project's own fields (Settings → Store fields, marked Filter). */
@@ -113,7 +112,7 @@ export function MoreFilters({ options, schema = [] }: { options: StoreFilterOpti
   );
   const fields = filterableFields(schema);
   const fieldsActive = fields.filter((field) => fieldFilterActive(ui.fields[field.key])).length;
-  const count = panelActiveCount(ui.facets, ui.numbers, ui.fields);
+  const count = panelActiveCount(ui.facets, ui.numbers);
   const allActive = PANEL_GROUPS.reduce((sum, group) => sum + sectionActiveCount(group.title, ui), 0) + fieldsActive;
   // PA is offered only when the project has more than one (as the bar did).
   const hidden = (facet: Facet) => facet === "pa" && (options?.pa?.length ?? 0) <= 1 && ui.facets.pa.length === 0;

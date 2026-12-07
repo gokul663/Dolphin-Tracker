@@ -98,8 +98,6 @@ export interface StoreFilters {
   last_registered_from?: string;
   last_registered_to?: string;
   /** The store's sign-up date (the sheet's Date column), YYYY-MM-DD, inclusive. */
-  source_date_from?: string;
-  source_date_to?: string;
   /** Filters on the project's extra fields: "<key>:gt:5", "<key>:from:2025-01-01", "<key>:is:North" (repeatable). */
   field?: string[];
   /** Nearby: stores within `radius_miles` of the point (all three, or none). */
@@ -144,8 +142,6 @@ function storeQuery(filters: StoreFilters) {
     first_registered_to: filters.first_registered_to || undefined,
     last_registered_from: filters.last_registered_from || undefined,
     last_registered_to: filters.last_registered_to || undefined,
-    source_date_from: filters.source_date_from || undefined,
-    source_date_to: filters.source_date_to || undefined,
     field: filters.field?.length ? filters.field : undefined,
     near_lat: filters.near_lat,
     near_lng: filters.near_lng,

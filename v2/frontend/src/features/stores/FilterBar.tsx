@@ -7,7 +7,8 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { facetDisabled, facetOptions, facetSummary, optionLabel } from "@/features/stores/filters";
+import { facetDisabled, facetOptions, facetSummary, filterableFields, optionLabel } from "@/features/stores/filters";
+import { FieldFilterButton } from "@/features/stores/FieldFilterButton";
 import { DateRangeFilter } from "@/features/stores/DateRangeFilter";
 import { INLINE_FACETS, MoreFilters } from "@/features/stores/MoreFilters";
 import type { FieldDef, ScreenStatus, StoreFilterOptions } from "@/lib/api/types";
@@ -19,7 +20,7 @@ interface Props {
   options: StoreFilterOptions | undefined;
   facets: FacetSelection;
   onToggle: (facet: Facet, value: string) => void;
-  /** The project's extra fields: those marked Filter get a section in More Filters. */
+  /** The project's extra fields: those marked Filter are in the bar (after the dates) and in More Filters. */
   schema?: readonly FieldDef[];
 }
 
@@ -64,6 +65,9 @@ export function FilterBar({ options, facets, onToggle, schema = [] }: Props) {
       })}
       {DATE_RANGES.map((name) => (
         <DateRangeFilter key={name} name={name} />
+      ))}
+      {filterableFields(schema).map((field) => (
+        <FieldFilterButton key={field.key} field={field} options={options?.fields?.[field.key]} />
       ))}
       <MoreFilters options={options} schema={schema} />
     </div>

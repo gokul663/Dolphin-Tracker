@@ -872,7 +872,7 @@ describe("StoresTab", () => {
     await screen.findByText("Alpha Mart");
     const bar = screen.getByRole("group", { name: "Filters" });
     expect(within(bar).getAllByRole("button").map((button) => button.textContent?.replace("no values", "").trim())).toEqual([
-      "Status", "State", "City", "DMA", "DD Code", "Tag", "Sign-Up Date", "First Registration Date", "Last Registration Date",
+      "Status", "State", "City", "DMA", "DD Code", "Tag", "First Registration Date", "Last Registration Date",
       "More Filters", // the rest are in the More Filters panel
     ]);
     for (const name of ["DD Code (no values)"]) {

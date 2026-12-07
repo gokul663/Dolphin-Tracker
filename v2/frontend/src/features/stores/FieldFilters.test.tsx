@@ -90,7 +90,25 @@ describe("extra-field filters", () => {
     await waitFor(() => expect(lastOverview(api.calls).getAll("field")).toEqual(["visits:gt:10", "region:is:North", "region:is:"]));
     expect(screen.getByTestId("where").textContent).toContain("field=region%3Ais%3ANorth");
     expect(screen.getByRole("button", { name: "Remove Region (2)" })).toBeTruthy(); // its chip
-    expect(screen.getByRole("button", { name: /^More Filters \(2 active\)/ })).toBeTruthy();
+    // They are in the bar too, under their labels, so the More Filters badge does not count them.
+    const bar = screen.getByRole("group", { name: "Filters" });
+    expect(within(bar).getByRole("button", { name: "Visits > 10" })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: "Region (2)" })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: "Opened" })).toBeTruthy();
+    expect(within(bar).queryByRole("button", { name: /Memo/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "More Filters" })).toBeTruthy();
+  });
+
+  it("a field marked Filter is set from its button in the bar", async () => {
+    const api = renderMap();
+    const bar = await screen.findByRole("group", { name: "Filters" });
+    await userEvent.click(await within(bar).findByRole("button", { name: "Visits" }));
+    await userEvent.type(await screen.findByLabelText("Visits: number"), "4");
+    await waitFor(() => expect(lastOverview(api.calls).getAll("field")).toEqual(["visits:gt:4"]));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(within(bar).getByRole("button", { name: "Region" }));
+    await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: /South/ }));
+    await waitFor(() => expect(lastOverview(api.calls).getAll("field")).toEqual(["visits:gt:4", "region:is:South"]));
   });
 
   it("a link with field filters opens with them set", async () => {

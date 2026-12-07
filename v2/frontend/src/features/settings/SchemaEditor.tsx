@@ -115,12 +115,12 @@ export function SchemaEditor({ project }: { project: Project }) {
         <table className="w-full min-w-[860px] text-sm">
           <thead className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
             <tr className="text-left">
-              <th className="p-2">Label</th>
+              <th className="p-2" title="The name shown in the filters, the table and exports">Label</th>
               <th className="p-2">Key</th>
               <th className="p-2">Type</th>
               <th className="p-2">Options (comma-separated)</th>
               <th className="p-2 text-center">Required</th>
-              <th className="p-2 text-center" title="Offer it in the Stores tab's More Filters (number, date and select fields)">Filter</th>
+              <th className="p-2 text-center" title="Show it in the Stores tab's filter bar and More Filters, under its label (number, date and select fields)">Show in filters</th>
               <th className="p-2 text-center" title="Show it as a sortable column of the stores table">Column</th>
               <th className="p-2" />
             </tr>

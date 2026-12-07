@@ -51,7 +51,6 @@ export const numberChipLabel = (name: NumberFilter, comparison: NumberComparison
   `${NUMBER_LABELS[name]} ${COMPARE_LABELS[comparison.op].symbol} ${Number(comparison.value)}`;
 
 export const RANGE_LABELS: Record<DateRangeFilter, string> = {
-  source_date: "Sign-Up Date",
   first_registered: "First Registration Date",
   last_registered: "Last Registration Date",
 };

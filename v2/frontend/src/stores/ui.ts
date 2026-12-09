@@ -56,11 +56,14 @@ export const isRelative = (range: DateRange): range is RelativeRange => "kind" i
 export const rangeActive = (range: DateRange) => (isRelative(range) ? range.n > 0 : Boolean(range.from || range.to));
 
 /** A filter on one of the project's extra fields (Settings → Store fields, marked Filter): a number comparison, a
- *  day range, or options of a select field ("" = no value). Keyed by the field's key. */
+ *  day range, options of a select field ("" = no value), or for a text, phone or email field whether the store has a
+ *  value at all (yes / no). Keyed by the field's key. */
+export type Presence = "yes" | "no";
 export type FieldFilter =
   | { kind: "number"; op: CompareOp; value: string }
   | { kind: "date"; range: DateRange }
-  | { kind: "select"; values: string[] };
+  | { kind: "select"; values: string[] }
+  | { kind: "presence"; value: Presence };
 export type FieldFilters = Record<string, FieldFilter>;
 /** A number as typed: whole or decimal, may be negative. */
 export const FIELD_NUMBER = /^-?\d{1,12}(\.\d{1,6})?$/;
@@ -68,23 +71,25 @@ export function fieldFilterActive(filter: FieldFilter | undefined): boolean {
   if (!filter) return false;
   if (filter.kind === "number") return FIELD_NUMBER.test(filter.value);
   if (filter.kind === "date") return rangeActive(filter.range);
+  if (filter.kind === "presence") return true;
   return filter.values.length > 0;
 }
 export const activeFieldKeys = (fields: FieldFilters) => Object.keys(fields).filter((key) => fieldFilterActive(fields[key]));
 
-/** `key:gt:5`, `key:from:2025-01-01`, `key:is:North` — the API's form. A relative day range stays `key:last:7d` in a
+/** `key:gt:5`, `key:from:2025-01-01`, `key:is:North`, `key:has:yes` — the API's form. A relative day range stays `key:last:7d` in a
  *  link (`resolve` absent) and becomes days for the request (`resolve` given). */
 export function fieldFilterParams(key: string, filter: FieldFilter, resolve?: (range: DateRange) => DayRange): string[] {
   if (!fieldFilterActive(filter)) return [];
   if (filter.kind === "number") return [`${key}:${filter.op}:${filter.value}`];
   if (filter.kind === "select") return filter.values.map((value) => `${key}:is:${value}`);
+  if (filter.kind === "presence") return [`${key}:has:${filter.value}`];
   const range = filter.range;
   if (isRelative(range) && !resolve) return [`${key}:last:${range.n}${range.unit === "weeks" ? "w" : "d"}`];
   const days = resolve ? resolve(range) : (range as DayRange);
   return [...(days.from ? [`${key}:from:${days.from}`] : []), ...(days.to ? [`${key}:to:${days.to}`] : [])];
 }
 
-const FIELD_PARAM = /^([a-z][a-z0-9_]{0,63}):(gt|lt|eq|from|to|is|last):(.*)$/;
+const FIELD_PARAM = /^([a-z][a-z0-9_]{0,63}):(gt|lt|eq|from|to|is|has|last):(.*)$/;
 
 /** The `field` params of a link back into filters; anything malformed is skipped. */
 export function fieldFiltersFromParams(values: string[]): FieldFilters {
@@ -95,6 +100,9 @@ export function fieldFiltersFromParams(values: string[]): FieldFilters {
     const [, key, op, value] = match as unknown as [string, string, string, string];
     const current = fields[key];
     if (op === "is") fields[key] = { kind: "select", values: [...(current?.kind === "select" ? current.values : []), value] };
+    else if (op === "has") {
+      if (value === "yes" || value === "no") fields[key] = { kind: "presence", value };
+    }
     else if (op === "gt" || op === "lt" || op === "eq") {
       if (FIELD_NUMBER.test(value)) fields[key] = { kind: "number", op, value };
     } else if (op === "last") {

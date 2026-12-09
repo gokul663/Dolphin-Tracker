@@ -188,5 +188,5 @@ def validate_schema(schema: Iterable[FieldDef], existing_keys: Iterable[str] = (
         if field.type == FieldType.SELECT and not field.options:
             errors.append(f"Select field '{field.key}' needs at least one option")
         if field.filterable and field.type not in FILTERABLE_TYPES:
-            errors.append(f"{field.label or field.key}: only number, date and select fields can be filters")
+            errors.append(f"{field.label or field.key}: a {field.type.value} field cannot be a filter")
     return errors

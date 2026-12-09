@@ -5,7 +5,7 @@ import { useLocation } from "react-router";
 import { StoresFullPage } from "@/features/stores/StoresFullPage";
 import { mockApi, renderWithProviders } from "@/test/render";
 import { makeSummary } from "@/test/fixtures";
-import { toStoreFilters } from "@/features/stores/filters";
+import { fieldChipLabel, toStoreFilters } from "@/features/stores/filters";
 import type { FieldDef } from "@/lib/api/types";
 import { fieldFiltersFromParams, fieldFilterParams, NO_FACETS, useStoresUi, viewFromParams, viewToParams } from "@/stores/ui";
 
@@ -56,6 +56,12 @@ beforeEach(() => {
 });
 
 describe("extra-field filters", () => {
+  it("filter a text field by a simple yes / no: has a value or not", () => {
+    expect(fieldFilterParams("memo", { kind: "presence", value: "yes" })).toEqual(["memo:has:yes"]);
+    expect(fieldFiltersFromParams(["memo:has:no", "notes:has:maybe"])).toEqual({ memo: { kind: "presence", value: "no" } });
+    expect(fieldChipLabel("Memo", { kind: "presence", value: "no" })).toBe("Memo: No");
+  });
+
   it("go to the API as key:op:value, dates resolved, and round-trip through a link (relative dates stay relative)", () => {
     const fields = {
       visits: { kind: "number" as const, op: "gt" as const, value: "2.5" },

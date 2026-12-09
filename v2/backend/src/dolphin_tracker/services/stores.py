@@ -27,6 +27,7 @@ from dolphin_tracker.domain.import_mapping import clean_mapping, dedupe_key_addr
 from dolphin_tracker.domain.lists import best_spellings, name_key
 from dolphin_tracker.domain.models import (
     FILTERABLE_TYPES,
+    PRESENCE_TYPES,
     PENDING_STATUSES,
     PROGRESS_FIELDS,
     STATUS_PRECEDENCE,
@@ -268,13 +269,16 @@ def parse_comparison(text: str | None) -> Comparison | None:
 
 
 # An extra-field filter on the query: `<key>:<op>:<value>`. Number fields take gt / lt / eq, date fields from / to
-# (YYYY-MM-DD, inclusive), select fields `is` (repeat it for several options; "" picks stores with no value).
-FIELD_FILTER_PATTERN = r"^[a-z][a-z0-9_]{0,63}:(gt|lt|eq|from|to|is):.{0,200}$"
+# (YYYY-MM-DD, inclusive), select fields `is` (repeat it for several options; "" picks stores with no value), text,
+# phone and email fields `has` yes / no (the store has a value or not).
+FIELD_FILTER_PATTERN = r"^[a-z][a-z0-9_]{0,63}:(gt|lt|eq|from|to|is|has):.{0,200}$"
 FIELD_OPS: dict[FieldType, frozenset[str]] = {
     FieldType.NUMBER: frozenset({"gt", "lt", "eq"}),
     FieldType.DATE: frozenset({"from", "to"}),
     FieldType.SELECT: frozenset({"is"}),
+    **{type_: frozenset({"has"}) for type_ in PRESENCE_TYPES},
 }
+PRESENCE_VALUES = ("yes", "no")
 DAY_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -310,6 +314,8 @@ def check_field_filters(project: Project, filters: list[FieldFilter]) -> dict[st
             raise ValueError(f"{field.label}: '{item.value}' is not a number")
         if field.type == FieldType.DATE and not DAY_PATTERN.fullmatch(item.value):
             raise ValueError(f"{field.label}: use a YYYY-MM-DD day")
+        if item.op == "has" and item.value not in PRESENCE_VALUES:
+            raise ValueError(f"{field.label}: use yes or no")
         used[item.key] = field
     return used
 
@@ -325,6 +331,8 @@ def field_matches(stop: Stop, field: FieldDef, filters: list[FieldFilter]) -> bo
     value = stop.fields.get(field.key)
     if field.type == FieldType.SELECT:
         return field_text(stop, field.key) in {item.value for item in filters}
+    if field.type in PRESENCE_TYPES:  # yes and no together keep every store
+        return ("yes" if field_text(stop, field.key) else "no") in {item.value for item in filters}
     if field.type == FieldType.NUMBER:
         number = read_number(value)
         if number is None:
@@ -806,13 +814,18 @@ class StoreService:
 
     def _field_options(self, project: Project, everything: list[Stop], query: StoreQuery) -> dict[str, list[dict]]:
         """Per filterable select field, its options with store counts under every other filter: the schema's options
-        in their order (count 0 included), values no longer among them, then "" (no value) when stores have none."""
+        in their order (count 0 included), values no longer among them, then "" (no value) when stores have none. Per
+        filterable text, phone or email field, "yes" (has a value) and "no" with their counts."""
         result: dict[str, list[dict]] = {}
         for spec in project.field_schema:
-            if not spec.filterable or spec.type != FieldType.SELECT:
+            if not spec.filterable or spec.type not in (FieldType.SELECT, *PRESENCE_TYPES):
                 continue
             counts = Counter(field_text(stop, spec.key) for stop in self._filter(project, list(everything),
                                                                                     query.without_field(spec.key)))
+            if spec.type in PRESENCE_TYPES:
+                has = sum(count for value, count in counts.items() if value)
+                result[spec.key] = [{"value": "yes", "count": has}, {"value": "no", "count": counts[""]}]
+                continue
             stale = sorted((value for value in counts if value and value not in spec.options), key=_natural)
             ordered = [*spec.options, *stale, *([""] if counts[""] else [])]
             result[spec.key] = [{"value": value, "count": counts[value]} for value in ordered]

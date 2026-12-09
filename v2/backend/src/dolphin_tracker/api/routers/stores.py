@@ -99,7 +99,7 @@ def store_query(
     field: Annotated[
         list[Annotated[str, Query(pattern=FIELD_FILTER_PATTERN)]] | None,
         Query(description='Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a '
-                          'YYYY-MM-DD day, or is an option ("" = no value)'),
+                          'YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value)'),
     ] = None,
     near_lat: Annotated[
         float | None, Query(ge=-90, le=90, description="Nearby: with near_lng and radius_miles")

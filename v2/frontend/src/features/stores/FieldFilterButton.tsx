@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DateRangeButton } from "@/features/stores/DateRangeFilter";
-import { COMPARE_LABELS, fieldChipLabel } from "@/features/stores/filters";
+import { COMPARE_LABELS, fieldChipLabel, PRESENCE_FIELD_TYPES, presenceOptions } from "@/features/stores/filters";
 import type { FieldDef, FilterOption } from "@/lib/api/types";
 import { cn, FILTER_TRIGGER } from "@/lib/utils";
 import { COMPARE_OPS, FIELD_NUMBER, fieldFilterActive, NO_RANGE, rangeActive, toggleValue, useStoresUi } from "@/stores/ui";
@@ -14,7 +14,7 @@ import { COMPARE_OPS, FIELD_NUMBER, fieldFilterActive, NO_RANGE, rangeActive, to
 const ACTIVE = "border-brand/40 bg-brand/10 text-brand hover:bg-brand/15 hover:text-brand";
 
 /** A project field marked Filter in Settings, in the filter bar under its label: a day range, a number comparison,
- *  or its options with store counts ("" = no value). */
+ *  its options with store counts ("" = no value), or for a text, phone or email field Yes / No (has a value). */
 export function FieldFilterButton({ field, options }: { field: FieldDef; options: FilterOption[] | undefined }) {
   const filter = useStoresUi((state) => state.fields[field.key]);
   const setFieldFilter = useStoresUi((state) => state.setFieldFilter);
@@ -33,6 +33,28 @@ export function FieldFilterButton({ field, options }: { field: FieldDef; options
   );
   if (field.type === "number") {
     return <NumberFieldButton fieldKey={field.key} label={label} trigger={trigger} />;
+  }
+  if (PRESENCE_FIELD_TYPES.has(field.type)) {
+    // Yes or No, one at a time: picking the chosen one again turns the filter off.
+    const chosen = filter?.kind === "presence" ? filter.value : null;
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-56 p-1">
+          {presenceOptions(options).map((option) => (
+            <DropdownMenuCheckboxItem
+              key={option.value}
+              checked={chosen === option.value}
+              onCheckedChange={() => setFieldFilter(field.key, chosen === option.value ? null : { kind: "presence", value: option.value })}
+              onSelect={(event) => event.preventDefault()}
+            >
+              <span className="flex-1">{option.text}</span>
+              {option.count !== undefined && <span className="font-mono text-xs text-slate-400">{option.count}</span>}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
   }
   const selected = filter?.kind === "select" ? filter.values : [];
   const listed = options ?? [];

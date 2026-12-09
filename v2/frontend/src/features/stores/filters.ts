@@ -4,7 +4,7 @@ import type { FieldDef, FilterOption, ScreenStatus, StoreFilterOptions } from "@
 import { BUCKET_LABEL, STATUS_META, storeStatusLabel, type StatusBucket } from "@/lib/status";
 import {
   activeFieldKeys, comparisonParam, DATE_RANGES, fieldFilterParams, isRelative, NUMBER_FILTERS, numberActive, rangeActive,
-  type FieldFilter, type FieldFilters,
+  type FieldFilter, type FieldFilters, type Presence,
   type CompareOp, type DateRange, type DateRangeFilter, type DateRanges, type DayRange, type Facet, type FacetSelection,
   type Nearby, type NumberComparison, type NumberFilter, type NumberFilters,
 } from "@/stores/ui";
@@ -85,12 +85,24 @@ export function resolveRange(range: DateRange, today: Date): DayRange {
 }
 
 /** The field types that can be filters (Settings offers the switch only for these). */
-export const FILTERABLE_FIELD_TYPES: ReadonlySet<string> = new Set(["number", "date", "select"]);
+export const FILTERABLE_FIELD_TYPES: ReadonlySet<string> = new Set(["number", "date", "select", "text", "phone", "email"]);
+/** Field types filtered by a simple yes / no: does the store have a value? Their contents are searched, not filtered. */
+export const PRESENCE_FIELD_TYPES: ReadonlySet<string> = new Set(["text", "phone", "email"]);
 /** The project's fields offered in More Filters, in the schema's order. */
 export const filterableFields = (schema: readonly FieldDef[]) => schema.filter((field) => field.filterable && FILTERABLE_FIELD_TYPES.has(field.type));
 
-/** "Visits > 5", "Opened: Last 7 Days", "Region: North" / "Region (2)". */
+/** A yes / no field filter's two choices with their counts (the server sends "yes" and "no"). */
+export function presenceOptions(options: FilterOption[] | undefined): { value: Presence; text: string; count: number | undefined }[] {
+  const count = (value: Presence) => options?.find((option) => option.value === value)?.count;
+  return [
+    { value: "yes", text: "Yes, has a value", count: count("yes") },
+    { value: "no", text: "No value", count: count("no") },
+  ];
+}
+
+/** "Visits > 5", "Opened: Last 7 Days", "Region: North" / "Region (2)", "Notes: Yes". */
 export function fieldChipLabel(label: string, filter: FieldFilter): string {
+  if (filter.kind === "presence") return `${label}: ${filter.value === "yes" ? "Yes" : "No"}`;
   if (filter.kind === "number") return `${label} ${COMPARE_LABELS[filter.op].symbol} ${filter.value}`;
   if (filter.kind === "date") return `${label}: ${rangeText(filter.range)}`;
   if (filter.values.length === 1) return `${label}: ${filter.values[0] || "(no value)"}`;

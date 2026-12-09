@@ -15,6 +15,7 @@ SCHEMA = [
     FieldDef(key="opened", label="Opened", type="date", filterable=True),
     FieldDef(key="region", label="Region", type="select", options=["North", "South"], filterable=True),
     FieldDef(key="notes_extra", label="Notes extra"),  # text: not a filter
+    FieldDef(key="contact", label="Contact", type="phone", filterable=True),  # a yes / no filter: has a value
     FieldDef(key="size_sqft", label="Size", type="number"),  # a number that is not a filter
 ]
 
@@ -22,15 +23,16 @@ SCHEMA = [
 def seed() -> list[Stop]:
     return [
         Stop(uid="a", display_id="S1", store_name="Alpha", addr="1 A St", source_date="2025-01-15",
-             fields={"visits": "1,200", "opened": "3/14/2025", "region": "North", "size_sqft": "900"},
+             fields={"visits": "1,200", "opened": "3/14/2025", "region": "North", "size_sqft": "900",
+                     "contact": "555-0100"},
              screens=[Screen(venue_id="DD1", stick_number="K1", status="Completed", has_mount=True,
                              device=ScreenDevice(first_registered="2025-02-01T10:00:00+00:00")),
                       Screen(venue_id="DD2", stick_number="K2", status="Completed")]),
         Stop(uid="b", display_id="S2", store_name="Bravo", addr="2 B St", source_date="2025-03-01",
-             fields={"visits": 7, "opened": "2025-01-02", "region": "South", "size_sqft": "10000"},
+             fields={"visits": 7, "opened": "2025-01-02", "region": "South", "size_sqft": "10000", "contact": "  "},
              screens=[Screen(venue_id="DD3", status="Upcoming"), Screen(venue_id="DD4", status="Completed")]),
         Stop(uid="c", display_id="S3", store_name="Charlie", addr="3 C St", source_date="soon",
-             fields={"visits": "n/a", "opened": "TBD", "region": "West"}),
+             fields={"visits": "n/a", "opened": "TBD", "region": "West", "contact": "ask Sam"}),
         Stop(uid="d", display_id="S4", store_name="Delta", addr="4 D St",
              screens=[Screen(venue_id="DD5", status="Completed")]),
     ]
@@ -52,9 +54,9 @@ class ReadValueTests(unittest.TestCase):
         for bad in ("TBD", "", "2025-02-30", "Tue", 45000):
             self.assertIsNone(read_date(bad), bad)
 
-    def test_only_number_date_and_select_fields_can_be_filters(self):
-        errors = validate_schema([FieldDef(key="memo", label="Memo", filterable=True)])
-        self.assertEqual(errors, ["Memo: only number, date and select fields can be filters"])
+    def test_every_field_type_can_be_a_filter(self):
+        for type_ in ("text", "phone", "email", "number", "date"):
+            self.assertEqual(validate_schema([FieldDef(key="memo", label="Memo", type=type_, filterable=True)]), [])
         self.assertEqual(validate_schema(SCHEMA), [])
 
 
@@ -88,9 +90,16 @@ class FieldFilterApiTests(FieldFilterBase):
         self.assertEqual(self.uids(field=["region:is:North", "region:is:West"]), ["a", "c"])
         self.assertEqual(self.uids(field="region:is:"), ["d"])
 
+    def test_text_field_has_a_value_yes_or_no(self):
+        self.assertEqual(self.uids(field="contact:has:yes"), ["a", "c"])
+        self.assertEqual(self.uids(field="contact:has:no"), ["b", "d"])  # spaces only count as no value
+        self.assertEqual(self.uids(field=["contact:has:yes", "contact:has:no"]), ["a", "b", "c", "d"])
+        options = [(o["value"], o["count"]) for o in self.get("/filters", field="visits:gt:5").json()["fields"]["contact"]]
+        self.assertEqual(options, [("yes", 1), ("no", 1)])  # Alpha and Bravo
+
     def test_refused_filters(self):
-        for bad in ("notes_extra:is:x", "size_sqft:gt:1", "nope:gt:1", "visits:from:2025-01-01", "visits:gt:abc",
-                    "opened:from:3/14/2025"):
+        for bad in ("notes_extra:has:yes", "size_sqft:gt:1", "nope:gt:1", "visits:from:2025-01-01", "visits:gt:abc",
+                    "opened:from:3/14/2025", "contact:has:maybe", "contact:is:x", "region:has:yes"):
             self.assertEqual(self.get(field=bad).status_code, 400, bad)
         self.assertEqual(self.get(field="Visits:gt:1").status_code, 422)  # shape
 

@@ -13,7 +13,7 @@ import { useUpdateProject } from "@/features/projects/api";
 import { storesApi } from "@/lib/api/resources";
 import type { FieldDefInput, FieldType, Project } from "@/lib/api/types";
 import { FIELD_TYPES, keyFromLabel, moveItem, schemaErrors } from "@/lib/validation/fields";
-import { FILTERABLE_FIELD_TYPES } from "@/features/stores/filters";
+import { FILTERABLE_FIELD_TYPES, PRESENCE_FIELD_TYPES } from "@/features/stores/filters";
 
 interface Row extends FieldDefInput {
   /** Saved keys are locked: renaming one would orphan the values already stored under it. */
@@ -34,7 +34,6 @@ export function toSchema(rows: Row[]): FieldDefInput[] {
     required: Boolean(required),
     options: type === "select" ? parseOptions(optionsText) : [],
     source_column: source_column ?? null,
-    // Text, phone and email cannot be filters: switching to one of those turns the filter off.
     filterable: Boolean(filterable) && FILTERABLE_FIELD_TYPES.has(type ?? "text"),
     in_table: Boolean(in_table),
   }));
@@ -120,7 +119,7 @@ export function SchemaEditor({ project }: { project: Project }) {
               <th className="p-2">Type</th>
               <th className="p-2">Options (comma-separated)</th>
               <th className="p-2 text-center">Required</th>
-              <th className="p-2 text-center" title="Show it in the Stores tab's filter bar and More Filters, under its label (number, date and select fields)">Show in filters</th>
+              <th className="p-2 text-center" title="Show it in the Stores tab's filter bar and More Filters, under its label">Show in filters</th>
               <th className="p-2 text-center" title="Show it as a sortable column of the stores table">Column</th>
               <th className="p-2" />
             </tr>
@@ -175,7 +174,7 @@ export function SchemaEditor({ project }: { project: Project }) {
                 <td className="p-2 pt-4 text-center">
                   <Checkbox
                     aria-label={`Filter by ${row.label}`}
-                    title={FILTERABLE_FIELD_TYPES.has(row.type ?? "text") ? undefined : "Only number, date and select fields can be filters"}
+                    title={PRESENCE_FIELD_TYPES.has(row.type ?? "text") ? "Filters by whether the store has a value: Yes or No" : undefined}
                     disabled={!FILTERABLE_FIELD_TYPES.has(row.type ?? "text")}
                     checked={Boolean(row.filterable) && FILTERABLE_FIELD_TYPES.has(row.type ?? "text")}
                     onCheckedChange={(checked) => patch(index, { filterable: checked === true })}
@@ -207,6 +206,9 @@ export function SchemaEditor({ project }: { project: Project }) {
           </tbody>
         </table>
       </div>
+      <p className="text-xs text-slate-500">
+        Text, phone and email fields filter as a simple Yes or No: whether the store has a value in that field.
+      </p>
       {removedSaved.length > 0 && (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
           Removing {removedSaved.map((field) => field.label).join(", ")} hides those values from the Stores tab and CSV

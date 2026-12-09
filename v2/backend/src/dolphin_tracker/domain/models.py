@@ -142,9 +142,10 @@ class FieldType(StrEnum):
     EMAIL = "email"
 
 
-# The field types a filter can be built for: a comparison, a day range, or a pick from the options. Text, phone and
-# email are searched, not filtered.
-FILTERABLE_TYPES = frozenset({FieldType.NUMBER, FieldType.DATE, FieldType.SELECT})
+# The field types a filter can be built for: a comparison, a day range, a pick from the options, or, for text, phone
+# and email, a plain yes / no on whether the store has a value (their contents are searched, not filtered).
+PRESENCE_TYPES = frozenset({FieldType.TEXT, FieldType.PHONE, FieldType.EMAIL})
+FILTERABLE_TYPES = frozenset({FieldType.NUMBER, FieldType.DATE, FieldType.SELECT}) | PRESENCE_TYPES
 
 
 class FieldDef(ApiModel):
@@ -156,7 +157,7 @@ class FieldDef(ApiModel):
     required: bool = False
     options: list[str] = Field(default_factory=list)
     source_column: str | None = None
-    # Offered in the Stores tab's More Filters (number, date and select fields only; see FILTERABLE_TYPES).
+    # Offered in the Stores tab's filters (see FILTERABLE_TYPES; text, phone and email as "has a value: yes / no").
     filterable: bool = False
     # Shown as a sortable column of the stores table.
     in_table: bool = False

@@ -7,7 +7,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { DateRangeButton, DateRangeFilter } from "@/features/stores/DateRangeFilter";
-import { COMPARE_LABELS, FACET_LABELS, NUMBER_LABELS, RANGE_LABELS, facetOptions, filterableFields, optionLabel, rangeText } from "@/features/stores/filters";
+import {
+  COMPARE_LABELS, FACET_LABELS, NUMBER_LABELS, PRESENCE_FIELD_TYPES, RANGE_LABELS, facetOptions, filterableFields, optionLabel, presenceOptions, rangeText,
+} from "@/features/stores/filters";
 import type { FieldDef, FilterOption, ScreenStatus, StoreFilterOptions } from "@/lib/api/types";
 import { STATUS_META } from "@/lib/status";
 import { cn, FILTER_TRIGGER } from "@/lib/utils";
@@ -353,7 +355,8 @@ function RangeField({ name }: { name: RangeName }) {
 }
 
 
-/** A filter on one of the project's fields, by its type: a number comparison, a day range, or its options. */
+/** A filter on one of the project's fields, by its type: a number comparison, a day range, its options, or Yes / No
+ *  (has a value) for a text, phone or email field. */
 function StoreFieldFilter({ field, options }: { field: FieldDef; options: FilterOption[] | undefined }) {
   const filter = useStoresUi((state) => state.fields[field.key]);
   const setFieldFilter = useStoresUi((state) => state.setFieldFilter);
@@ -396,6 +399,35 @@ function StoreFieldFilter({ field, options }: { field: FieldDef; options: Filter
             </Button>
           )}
         </div>
+      </div>
+    );
+  }
+  if (PRESENCE_FIELD_TYPES.has(field.type)) {
+    // Yes or No, one at a time: unticking the chosen one turns the filter off.
+    const chosen = filter?.kind === "presence" ? filter.value : null;
+    return (
+      <div role="group" aria-labelledby={`${id}-label`} className="space-y-1.5">
+        <FieldLabel id={`${id}-label`} label={label} note={chosen ? (chosen === "yes" ? "Yes" : "No") : undefined} />
+        <ul className="-mx-1">
+          {presenceOptions(options).map((option) => {
+            const optionId = `${id}-${option.value}`;
+            const picked = chosen === option.value;
+            return (
+              <li key={option.value} className={cn("flex min-h-9 items-center gap-2.5 rounded-md px-1.5 hover:bg-slate-900/[0.04]", picked && "bg-brand/[0.07]")}>
+                <Checkbox
+                  id={optionId}
+                  aria-label={`${label}: ${option.text}`}
+                  checked={picked}
+                  onCheckedChange={() => setFieldFilter(field.key, picked ? null : { kind: "presence", value: option.value })}
+                />
+                <label htmlFor={optionId} className="flex min-w-0 flex-1 cursor-pointer items-center py-2 text-sm text-slate-800">
+                  <span className="truncate">{option.text}</span>
+                </label>
+                {option.count !== undefined && <span className="font-mono text-xs text-slate-600 tabular-nums">{option.count}</span>}
+              </li>
+            );
+          })}
+        </ul>
       </div>
     );
   }

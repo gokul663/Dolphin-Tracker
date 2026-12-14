@@ -6,6 +6,7 @@ import { OpenFullPage } from "@/features/stores/StoresViewControls";
 import { useDeviceReview } from "@/features/device/api";
 import { DEVICE_TONE, REPORT_STATUS_TONE } from "@/features/device/DeviceBits";
 import { useOpenDeviceReview, useProjectContext } from "@/features/projects/ProjectPage";
+import { useFilterFields } from "@/features/stores/useFilterFields";
 import { DEFAULT_STORE_PAGE_SIZE, useScreenList, useStoreList, useStoresOverview } from "@/features/stores/api";
 import { HardwareCostChart } from "@/features/stores/HardwareCostChart";
 import { BucketChips } from "@/features/stores/BucketChips";
@@ -31,6 +32,7 @@ const WAITING_SHOWN = 5;
 
 export function StoresTab() {
   const project = useProjectContext();
+  const filterSchema = useFilterFields(project);
   const ui = useStoresUi(
     useShallow((state) => ({
       facets: state.facets,
@@ -114,7 +116,7 @@ export function StoresTab() {
           <StoresListActions project={project} filters={filters} onAdded={open} />
         </div>
         <StoresToolbar project={project} filters={filters} onPick={open}>
-          <FilterBar options={options.data} facets={ui.facets} onToggle={ui.toggleFacet} schema={project.field_schema} />
+          <FilterBar options={options.data} facets={ui.facets} onToggle={ui.toggleFacet} schema={filterSchema} />
         </StoresToolbar>
         {waitingCount > 0 && (
           <section aria-label="Matches in Needs review" className={cn("space-y-1.5 rounded-lg border px-3 py-2 text-sm text-cyan-900", DEVICE_TONE.panel)}>

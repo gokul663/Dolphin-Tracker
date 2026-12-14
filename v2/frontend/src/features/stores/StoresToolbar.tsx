@@ -20,6 +20,7 @@ import { useStoresUi } from "@/stores/ui";
 import { anyFacet, anyField, anyNumber, anyRange, FACET_LABELS, fieldChipLabel, nearChipLabel, numberChipLabel, optionLabel, rangeChipLabel } from "@/features/stores/filters";
 import { activeFieldKeys, DATE_RANGES, NO_RANGE, NUMBER_FILTERS, numberActive, rangeActive, type Facet } from "@/stores/ui";
 import { cn } from "@/lib/utils";
+import { useFilterFields } from "@/features/stores/useFilterFields";
 
 /** "Only stores in map view", then the ways in and out, for the status line above the search and filters: add one
  *  store by hand, upload a sheet of them (the sheets themselves are listed in Settings), export the list as CSV. */
@@ -122,6 +123,7 @@ export function StoresToolbar({
   /** Open a store picked from the search suggestions (the Stores tab); without it, picking searches its name. */
   onPick?: (uid: string) => void;
 }) {
+  const filterSchema = useFilterFields(project);
   // Only the slices the toolbar shows: hover, selection and map bounds never re-render it.
   const ui = useStoresUi(
     useShallow((state) => ({
@@ -175,7 +177,7 @@ export function StoresToolbar({
     })),
     ...activeFieldKeys(ui.fields).map((key) => ({
       key: `field:${key}`,
-      label: fieldChipLabel(project.field_schema.find((field) => field.key === key)?.label ?? key, ui.fields[key]!),
+      label: fieldChipLabel(filterSchema.find((field) => field.key === key)?.label ?? key, ui.fields[key]!),
       onRemove: () => ui.setFieldFilter(key, null),
     })),
     ...(ui.near ? [{ key: "near", label: nearChipLabel(ui.near), onRemove: () => ui.setNear(null) }] : []),

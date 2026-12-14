@@ -5,6 +5,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from dolphin_tracker.domain.builtin_filters import builtin_filters_problems
 from dolphin_tracker.domain.errors import NotFoundError, ValidationFailed
 from dolphin_tracker.domain.import_mapping import clean_mapping, single_pa, split_duplicates
 from dolphin_tracker.domain.kpi import KPI_ATTRIBUTES, kpi_summary
@@ -149,11 +150,13 @@ class ProjectService:
         {
             "name", "pa", "device_pa", "project_type", "field_agent", "partner_account", "pa_percentage",
             "dolphin_percentage", "store_percentage", "fa_percentage", "field_schema", "hardware_costs",
+            "builtin_filters",
         }
     )
     REQUIRED_TEXT = ("name",)
     NOT_NULL = (
         "name", "pa", "device_pa", "project_type", "field_agent", "partner_account", "field_schema", "hardware_costs",
+        "builtin_filters",
     )
 
     def update(self, project_id: str, changes: dict[str, Any], *, expected_version: int | None = None) -> Project:
@@ -169,6 +172,9 @@ class ProjectService:
         if update.get("field_schema") is not None:
             existing = [field.key for field in current.field_schema]
             errors += validate_schema((FieldDef.model_validate(field) for field in update["field_schema"]), existing)
+        if update.get("builtin_filters") is not None:
+            update["builtin_filters"] = list(dict.fromkeys(update["builtin_filters"]))
+            errors += builtin_filters_problems(update["builtin_filters"])
         if errors:
             raise ValidationFailed("; ".join(errors), errors=errors)
         if not update:

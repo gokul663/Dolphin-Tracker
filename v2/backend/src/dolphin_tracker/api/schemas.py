@@ -295,6 +295,7 @@ class ProjectUpdate(ApiModel):
     fa_percentage: float | None = Field(default=None, ge=0, le=100)
     hardware_costs: HardwareCosts | None = None  # the whole set at once
     field_schema: list[FieldDef] | None = None
+    builtin_filters: list[str] | None = Field(default=None, max_length=100)  # built-in details shown as filters
     expected_version: int | None = Field(default=None, description="409 if the project has moved past this version")
 
 

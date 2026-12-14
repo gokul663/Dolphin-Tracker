@@ -61,27 +61,39 @@ export function formFor(stop: Stop, screen: Screen, defaults: { installer: strin
   };
 }
 
+/** Required on every entry. */
 const REQUIRED: [keyof VisitForm, string][] = [
   ["visit_date", "Date"],
   ["dd_code", "DD_Code"],
   ["venue_name", "Venue Name"],
   ["installer", "Technician"],
-  ["stick_number", "Stick number"],
   ["dolphin_manager", "Dolphin Manager"],
+];
+/** Required too, except when the screen is left Incomplete (the install may not have got that far). */
+const DETAILS: [keyof VisitForm, string][] = [
+  ["stick_number", "Stick number"],
   ["network_type", "Network Type"],
   ["category", "Category"],
   ["subcategory", "Subcategory"],
 ];
 
+/** Whether the details (stick, network, checks, issue) must be filled: not on an Incomplete entry. */
+export const detailsRequired = (outcome: VisitForm["outcome"]) => outcome !== "incomplete";
+
 export function formErrors(form: VisitForm, categories: Category[]): Record<string, string> {
   const errors: Record<string, string> = {};
-  for (const [key, label] of REQUIRED) {
+  const details = detailsRequired(form.outcome);
+  for (const [key, label] of details ? [...REQUIRED, ...DETAILS] : REQUIRED) {
     const value = form[key];
     if (typeof value !== "string" || !value.trim()) errors[key] = `${label} is required`;
   }
-  if (form.latest_apk === null) errors.latest_apk = "Latest APK is required";
-  if (form.kiosk_mode === null) errors.kiosk_mode = "Set Kiosk Mode is required";
-  if (form.dagent_installed === null) errors.dagent_installed = "Dagent installed is required";
+  if (details) {
+    if (form.latest_apk === null) errors.latest_apk = "Latest APK is required";
+    if (form.kiosk_mode === null) errors.kiosk_mode = "Set Kiosk Mode is required";
+    if (form.dagent_installed === null) errors.dagent_installed = "Dagent installed is required";
+  }
+  // A category picked on an Incomplete entry still needs its subcategory.
+  if (!details && form.category && !form.subcategory) errors.subcategory = "Subcategory is required";
   const category = categories.find((entry) => entry.name === form.category);
   if (form.category && !category) errors.category = "Pick a category from the list";
   if (category && form.subcategory && !category.subcategories.includes(form.subcategory)) errors.subcategory = "Pick a subcategory of this category";
@@ -98,10 +110,11 @@ export function toInput(form: VisitForm, planId: string): VisitInput {
     stick_number: form.stick_number.trim(),
     installer: form.installer.trim(),
     dolphin_manager: form.dolphin_manager.trim(),
-    network_type: form.network_type as NetworkType,
-    latest_apk: Boolean(form.latest_apk),
-    kiosk_mode: Boolean(form.kiosk_mode),
-    dagent_installed: Boolean(form.dagent_installed),
+    // Left blank (only allowed on an Incomplete entry): null, so it is never read as a "no".
+    network_type: form.network_type || null,
+    latest_apk: form.latest_apk,
+    kiosk_mode: form.kiosk_mode,
+    dagent_installed: form.dagent_installed,
     wifi_ssid: form.network_type === "WiFi" ? form.wifi_ssid.trim() : "",
     wifi_password: form.network_type === "WiFi" ? form.wifi_password.trim() : "",
     category: form.category,

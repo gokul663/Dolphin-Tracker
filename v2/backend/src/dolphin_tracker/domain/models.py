@@ -272,6 +272,8 @@ class Project(ApiModel):
     hardware_costs: HardwareCosts = Field(default_factory=HardwareCosts)
     stops_per_day: int = Field(default=8, ge=1, le=50)
     field_schema: list[FieldDef] = Field(default_factory=list)
+    # The built-in store details shown as filters (Settings → Store fields), by name; see domain/builtin_filters.
+    builtin_filters: list[str] = Field(default_factory=list)
     # The column → field mapping the last import confirmed, by normalised header (STORE-MODEL §6); the next
     # sheet of the same shape starts from it.
     import_mappings: dict[str, str] = Field(default_factory=dict)

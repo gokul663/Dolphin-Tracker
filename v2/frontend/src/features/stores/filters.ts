@@ -1,6 +1,6 @@
 /** Filter bar logic (STORE-MODEL §5). Pure. */
 import type { StoreFilters } from "@/lib/api/resources";
-import type { FieldDef, FilterOption, ScreenStatus, StoreFilterOptions } from "@/lib/api/types";
+import type { FieldDef, FilterOption, Project, ScreenStatus, StoreFieldSpec, StoreFilterOptions } from "@/lib/api/types";
 import { BUCKET_LABEL, STATUS_META, storeStatusLabel, type StatusBucket } from "@/lib/status";
 import {
   activeFieldKeys, comparisonParam, DATE_RANGES, fieldFilterParams, isRelative, NUMBER_FILTERS, numberActive, rangeActive,
@@ -90,6 +90,37 @@ export const FILTERABLE_FIELD_TYPES: ReadonlySet<string> = new Set(["number", "d
 export const PRESENCE_FIELD_TYPES: ReadonlySet<string> = new Set(["text", "phone", "email"]);
 /** The project's fields offered in More Filters, in the schema's order. */
 export const filterableFields = (schema: readonly FieldDef[]) => schema.filter((field) => field.filterable && FILTERABLE_FIELD_TYPES.has(field.type));
+
+/** Built-in store details that already have a filter of their own in the bar, or are found with the search box: Settings
+ *  lists them but offers no switch (as backend domain/builtin_filters.py). */
+export const ALWAYS_FILTERS: ReadonlySet<string> = new Set(["state", "city", "dma", "venue_type", "pa", "install_type"]);
+export const SEARCHED: ReadonlySet<string> = new Set(["external_id", "store_name", "addr"]);
+export const builtinFilterable = (name: string) => !ALWAYS_FILTERS.has(name) && !SEARCHED.has(name);
+
+/** A built-in store detail as the filters see it, the same way the server reads it: text, phone, email and URL as
+ *  Yes / No (has a value), a yes/no or checklist question as Yes / No / no value, a count as a number, the sign-up
+ *  date as a day range, outlet status by its options. */
+export function builtinFieldDef(spec: StoreFieldSpec): FieldDef {
+  const type: FieldDef["type"] =
+    spec.name === "source_date" ? "date"
+    : spec.kind === "int" ? "number"
+    : spec.kind === "bool" || spec.kind === "tristate" || spec.kind === "select" ? "select"
+    : spec.kind === "phone" ? "phone"
+    : spec.kind === "email" ? "email"
+    : "text";
+  const options = spec.kind === "bool" || spec.kind === "tristate" ? ["Yes", "No"] : spec.kind === "select" ? spec.options : [];
+  return { key: spec.name, label: spec.label, type, required: false, options, source_column: null, filterable: true, in_table: false };
+}
+
+/** Every field the project filters on: its extra fields marked Filter, then the built-in details switched on in
+ *  Settings (registry order). An extra field with a built-in's key (an old project's) wins. */
+export function filterFields(project: Pick<Project, "field_schema" | "builtin_filters">, specs: readonly StoreFieldSpec[] | undefined): FieldDef[] {
+  const extra = filterableFields(project.field_schema);
+  const keys = new Set(project.field_schema.map((field) => field.key));
+  const on = new Set(project.builtin_filters ?? []);
+  const builtins = (specs ?? []).filter((spec) => on.has(spec.name) && builtinFilterable(spec.name) && !keys.has(spec.name)).map(builtinFieldDef);
+  return [...extra, ...builtins];
+}
 
 /** A yes / no field filter's two choices with their counts (the server sends "yes" and "no"). */
 export function presenceOptions(options: FilterOption[] | undefined): { value: Presence; text: string; count: number | undefined }[] {

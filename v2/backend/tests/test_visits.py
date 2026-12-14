@@ -74,6 +74,22 @@ class VisitStateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             VisitInput.model_validate(form(network_type="5G"))
 
+    def test_an_incomplete_entry_needs_only_who_where_and_when(self):
+        body = form(outcome="incomplete")
+        for optional in ("stick_number", "network_type", "latest_apk", "kiosk_mode", "category", "subcategory"):
+            body.pop(optional)
+        body["dagent_installed"] = None
+        entry = VisitInput.model_validate(body)
+        self.assertIsNone(entry.network_type)
+        self.assertIsNone(entry.latest_apk)
+        self.assertEqual(entry.category, "")
+        for still_required in ("dd_code", "venue_name", "installer", "dolphin_manager", "visit_date"):
+            with self.subTest(still_required=still_required), self.assertRaises(ValueError):
+                VisitInput.model_validate({k: v for k, v in body.items() if k != still_required})
+        # Done still needs every detail.
+        with self.assertRaises(ValueError):
+            VisitInput.model_validate({**body, "outcome": "done"})
+
 
 class VisitRepositoryContract:
     stores: object

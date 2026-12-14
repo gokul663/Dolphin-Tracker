@@ -10,7 +10,8 @@ import { BucketChips } from "@/features/stores/BucketChips";
 import { FilterBar } from "@/features/stores/FilterBar";
 import { NearbyControl, useNearbyPinActions } from "@/features/stores/NearbyControl";
 import { StoreDrawer } from "@/features/stores/StoreDrawer";
-import { toStoreFilters } from "@/features/stores/filters";
+import { filterFields, toStoreFilters } from "@/features/stores/filters";
+import { useStoreFields } from "@/features/places/api";
 import { StoresToolbar } from "@/features/stores/StoresToolbar";
 import { UnitToggle } from "@/features/stores/StoresViewControls";
 import type { StoreFilters } from "@/lib/api/resources";
@@ -25,6 +26,8 @@ export function StoresFullPage({ view }: { view: "map" | "states" }) {
   const { projectId = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const project = useProject(projectId);
+  const storeFields = useStoreFields();
+  const filterSchema = useMemo(() => (project.data ? filterFields(project.data, storeFields.data) : []), [project.data, storeFields.data]);
   const ui = useStoresUi(
     useShallow((state) => ({
       projectId: state.projectId,
@@ -88,7 +91,7 @@ export function StoresFullPage({ view }: { view: "map" | "states" }) {
       </div>
       <BucketChips options={options.data?.bucket} selected={ui.facets.bucket} onToggle={(bucket) => ui.toggleFacet("bucket", bucket)} />
       <StoresToolbar project={project.data} filters={filters}>
-        <FilterBar options={options.data} facets={ui.facets} onToggle={ui.toggleFacet} schema={project.data.field_schema} />
+        <FilterBar options={options.data} facets={ui.facets} onToggle={ui.toggleFacet} schema={filterSchema} />
       </StoresToolbar>
       {view === "map" ? (
         <MapView

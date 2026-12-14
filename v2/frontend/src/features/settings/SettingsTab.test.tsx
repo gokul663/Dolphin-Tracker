@@ -8,6 +8,7 @@ import { SettingsTab } from "@/features/settings/SettingsTab";
 import { jsonError, mockApi, renderWithProviders } from "@/test/render";
 import { makeProject, makeSummary } from "@/test/fixtures";
 import type { Project } from "@/lib/api/types";
+import { STORE_FIELDS_FOR_TESTS } from "@/test/storeFields";
 
 function renderProject(tab = "settings") {
   return renderWithProviders(
@@ -117,6 +118,7 @@ describe("Settings tab", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Remove Payee Name" }));
     expect(screen.getByText(/Removing Payee Name hides those values/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Saved order" })); // only the saved order can be rearranged
     await userEvent.click(screen.getByRole("button", { name: "Move Screen Tier up" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Save fields" }));
@@ -128,6 +130,44 @@ describe("Settings tab", () => {
     expect(sent.field_schema.find((field) => field.key === "screen_tier")).toMatchObject({ options: ["Gold", "Silver"], required: true });
     const table = screen.getByRole("table");
     expect(within(table).getByText("owner_phone")).toBeTruthy(); // saved keys shown, not editable inputs
+  });
+
+  it("lists the fields by label or by key, A to Z, and rearranges them only in the saved order", async () => {
+    window.localStorage.removeItem("dt.settings.fieldOrder"); // the default: by label
+    mockApi({ "GET /api/projects/p1": () => makeSummary() });
+    renderProject();
+    await screen.findByRole("button", { name: "Add field" });
+    const labels = () => screen.getAllByLabelText(/^Label for field/).map((input) => (input as HTMLInputElement).value);
+    const sorted = (values: string[]) => [...values].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
+    expect(labels()).toEqual(sorted(labels()));
+    expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Key A–Z" }));
+    const keys = within(screen.getByRole("table")).getAllByText(/^[a-z][a-z0-9_]*$/).map((node) => node.textContent ?? "");
+    expect(keys).toEqual(sorted(keys));
+    await userEvent.click(screen.getByRole("button", { name: "Saved order" }));
+    expect(screen.getAllByRole("button", { name: /^Move .* up$/ }).length).toBeGreaterThan(0);
+  });
+
+  it("lists the built-in store details too, and switches them on as filters", async () => {
+    const { calls } = mockApi({
+      "GET /api/projects/p1": () => makeSummary(),
+      "GET /api/config/store-fields": () => STORE_FIELDS_FOR_TESTS,
+      "PATCH /api/projects/p1": (_url, init) => {
+        const sent = JSON.parse(String(init.body)) as { builtin_filters: string[] };
+        return makeProject({ builtin_filters: sent.builtin_filters, version: 2 });
+      },
+    });
+    renderProject();
+    const comments = await screen.findByRole("checkbox", { name: "Filter by Installation comments" });
+    expect(screen.getByText("installation_notes")).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: "Filter by State" }) as HTMLButtonElement).disabled).toBe(true); // in the bar already
+    expect((screen.getByRole("checkbox", { name: "Filter by Store name" }) as HTMLButtonElement).disabled).toBe(true); // searched
+    await userEvent.click(comments);
+    await userEvent.click(screen.getByRole("button", { name: "Save fields" }));
+    await waitFor(() => expect(body(calls, "PATCH", "/api/projects/p1")).toBeTruthy());
+    const sent = body(calls, "PATCH", "/api/projects/p1") as Record<string, unknown>;
+    expect(sent.builtin_filters).toEqual(["installation_notes"]);
+    expect(sent).not.toHaveProperty("field_schema"); // only what changed
   });
 
   it("asks before removing a field that stores have values for, with the count", async () => {

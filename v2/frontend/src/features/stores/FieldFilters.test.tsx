@@ -5,7 +5,8 @@ import { useLocation } from "react-router";
 import { StoresFullPage } from "@/features/stores/StoresFullPage";
 import { mockApi, renderWithProviders } from "@/test/render";
 import { makeSummary } from "@/test/fixtures";
-import { fieldChipLabel, toStoreFilters } from "@/features/stores/filters";
+import { fieldChipLabel, filterFields, toStoreFilters } from "@/features/stores/filters";
+import { STORE_FIELDS_FOR_TESTS } from "@/test/storeFields";
 import type { FieldDef } from "@/lib/api/types";
 import { fieldFiltersFromParams, fieldFilterParams, NO_FACETS, useStoresUi, viewFromParams, viewToParams } from "@/stores/ui";
 
@@ -56,6 +57,17 @@ beforeEach(() => {
 });
 
 describe("extra-field filters", () => {
+  it("built-in store details switched on in Settings filter like extra fields of their kind", () => {
+    const specs = STORE_FIELDS_FOR_TESTS;
+    const fields = filterFields({ field_schema: SCHEMA, builtin_filters: ["installation_notes", "spot_visible", "committed_dolphin_screens", "state"] }, specs);
+    const byKey = Object.fromEntries(fields.map((field) => [field.key, field]));
+    expect(byKey.installation_notes).toMatchObject({ label: "Installation comments", type: "text" });
+    expect(byKey.spot_visible).toMatchObject({ type: "select", options: ["Yes", "No"] });
+    expect(byKey.committed_dolphin_screens).toMatchObject({ type: "number" });
+    expect(byKey.state).toBeUndefined(); // State has a filter of its own
+    expect(byKey.memo).toBeUndefined(); // an extra field not marked Filter
+  });
+
   it("filter a text field by a simple yes / no: has a value or not", () => {
     expect(fieldFilterParams("memo", { kind: "presence", value: "yes" })).toEqual(["memo:has:yes"]);
     expect(fieldFiltersFromParams(["memo:has:no", "notes:has:maybe"])).toEqual({ memo: { kind: "presence", value: "no" } });

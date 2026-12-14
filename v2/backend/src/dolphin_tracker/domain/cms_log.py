@@ -26,7 +26,10 @@ STORE_COMMENT_CATEGORY = "Store Comment"
 CmsLog = dict[str, str]
 
 
-def _yes_no(value: bool) -> str:
+def _yes_no(value: bool | None) -> str:
+    """None (left blank on an incomplete entry) is "", so it never reads as a "no"."""
+    if value is None:
+        return ""
     return "yes" if value else "no"
 
 
@@ -71,7 +74,7 @@ def visit_log(visit: Visit) -> CmsLog:
         "detailed_comments": comments,
         "replaced_with": visit.replaced_with,
         "outcome": visit.outcome,
-        "network_type": str(visit.network_type).lower(),
+        "network_type": str(visit.network_type).lower() if visit.network_type else "",
         "latest_apk": _yes_no(visit.latest_apk),
         "kiosk_mode": _yes_no(visit.kiosk_mode),
         "dagent_installed": _yes_no(visit.dagent_installed),

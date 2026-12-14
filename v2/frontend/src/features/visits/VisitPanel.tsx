@@ -32,6 +32,7 @@ import {
   formErrors,
   NETWORK_TYPES,
   REPLACED_WITH,
+  detailsRequired,
   screenOutcomes,
   screenOutcomesOn,
   toInput,
@@ -115,9 +116,12 @@ function Field({ label, required, error, children, htmlFor }: { label: string; r
   );
 }
 
-function YesNo({ label, value, onChange, error }: { label: string; value: boolean | null; onChange: (v: boolean) => void; error?: string }) {
+/** A check as the history shows it: blank (left out of an Incomplete entry) is "—", not "no". */
+const yesNo = (value: boolean | null | undefined) => (value == null ? "—" : value ? "yes" : "no");
+
+function YesNo({ label, value, onChange, error, required = true }: { label: string; value: boolean | null; onChange: (v: boolean) => void; error?: string; required?: boolean }) {
   return (
-    <Field label={label} required error={error}>
+    <Field label={label} required={required} error={error}>
       <div role="radiogroup" aria-label={label} className="grid grid-cols-2 gap-2">
         {[true, false].map((option) => (
           <button
@@ -876,6 +880,7 @@ function ScreenLog({
   });
   const errors: Record<string, string> = { ...formErrors(form(draft.id ?? "new"), tree) };
   if (!log.outcome) errors.outcome = "Choose Done or Incomplete";
+  const details = detailsRequired(log.outcome);
   if (log.network_type === "WiFi" && log.otherWifi && !log.wifi_ssid.trim()) errors.wifi_ssid = "Type the other WiFi's name, or untick the box";
   const shown = (key: string) => (touched ? errors[key] : undefined);
   const busy = update.isPending || create.isPending;
@@ -1024,7 +1029,7 @@ function ScreenLog({
           <div role="group" aria-label="Network">
             <ToneStrip name="Network" heading="h5" className="border-t" />
             <div className="space-y-2 p-4">
-              <Field label="Network" required error={shown("network_type")}>
+              <Field label="Network" required={details} error={shown("network_type")}>
                 <div role="radiogroup" aria-label="Network Type" className="grid grid-cols-3 gap-3">
                   {NETWORK_TYPES.map((type) => {
                     const Icon = NETWORK_ICONS[type];
@@ -1071,9 +1076,9 @@ function ScreenLog({
           <div role="group" aria-label="Software">
             <ToneStrip name="Software" heading="h5" className="border-t" />
             <div className="grid items-end gap-4 p-4 @sm:grid-cols-3">
-              <YesNo label="Latest APK" value={log.latest_apk} onChange={(latest_apk) => patch({ latest_apk })} error={shown("latest_apk")} />
-              <YesNo label="Set Kiosk Mode" value={log.kiosk_mode} onChange={(kiosk_mode) => patch({ kiosk_mode })} error={shown("kiosk_mode")} />
-              <YesNo label="Dagent installed" value={log.dagent_installed} onChange={(dagent_installed) => patch({ dagent_installed })} error={shown("dagent_installed")} />
+              <YesNo label="Latest APK" value={log.latest_apk} onChange={(latest_apk) => patch({ latest_apk })} error={shown("latest_apk")} required={details} />
+              <YesNo label="Set Kiosk Mode" value={log.kiosk_mode} onChange={(kiosk_mode) => patch({ kiosk_mode })} error={shown("kiosk_mode")} required={details} />
+              <YesNo label="Dagent installed" value={log.dagent_installed} onChange={(dagent_installed) => patch({ dagent_installed })} error={shown("dagent_installed")} required={details} />
             </div>
           </div>
 
@@ -1081,7 +1086,7 @@ function ScreenLog({
             <ToneStrip name="Issue" heading="h5" className="border-t" />
             <div className="space-y-4 p-4">
               <div className="grid gap-4 @sm:grid-cols-2">
-                <Field label="Category" required error={shown("category")}>
+                <Field label="Category" required={details} error={shown("category")}>
                   <Select value={log.category} onValueChange={(category) => patch({ category, subcategory: "", replaced_with: "" })}>
                     <SelectTrigger aria-label="Category" className="w-full">
                       <SelectValue placeholder="Select category" />
@@ -1095,7 +1100,7 @@ function ScreenLog({
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field label="Subcategory" required error={shown("subcategory")}>
+                <Field label="Subcategory" required={details || Boolean(log.category)} error={shown("subcategory")}>
                   <Select value={log.subcategory} onValueChange={(subcategory) => patch({ subcategory })} disabled={!log.category}>
                     <SelectTrigger aria-label="Subcategory" className="w-full">
                       <SelectValue placeholder={log.category ? "Select subcategory" : "Pick a category first"} />
@@ -1498,12 +1503,12 @@ export function VisitHistory({ projectId, stop, bare = false, screenId }: { proj
                       </span>
                     </div>
                     <div className="mt-1">
-                      {entry.visit.category} › {entry.visit.subcategory}
+                      {entry.visit.category ? `${entry.visit.category} › ${entry.visit.subcategory}` : "No issue picked"}
                       {entry.visit.replaced_with ? ` → ${entry.visit.replaced_with}` : ""}
                     </div>
                     <div className="mt-0.5 text-slate-500">
-                      {entry.visit.installer} · managed by {entry.visit.dolphin_manager} · {entry.visit.network_type} · APK {entry.visit.latest_apk ? "yes" : "no"} · Kiosk{" "}
-                      {entry.visit.kiosk_mode ? "yes" : "no"} · Dagent {entry.visit.dagent_installed ? "yes" : "no"}
+                      {entry.visit.installer} · managed by {entry.visit.dolphin_manager} · {entry.visit.network_type || "network —"} · APK {yesNo(entry.visit.latest_apk)} · Kiosk{" "}
+                      {yesNo(entry.visit.kiosk_mode)} · Dagent {yesNo(entry.visit.dagent_installed)}
                       {entry.visit.wifi_ssid ? ` · on WiFi "${entry.visit.wifi_ssid}"` : ""}
                     </div>
                     {entry.visit.comments && <p className="mt-1 whitespace-pre-wrap text-slate-700">{entry.visit.comments}</p>}

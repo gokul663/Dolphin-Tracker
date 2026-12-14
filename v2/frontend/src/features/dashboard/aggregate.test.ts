@@ -19,7 +19,7 @@ function project(id: string, overrides: Partial<ProjectSummary["kpi"]> & { insta
     pa_percentage: 40, dolphin_percentage: 60, store_percentage: null, fa_percentage: null, stops_per_day: 8,
     hardware_costs: { stick: null, screens: [], mounts: [], hidden: false },
     uploads: [],
-    field_schema: [], routing_status: "ready", routing_job_id: "", stop_count: 0, version: 1,
+    field_schema: [], builtin_filters: [], routing_status: "ready", routing_job_id: "", stop_count: 0, version: 1,
     created_at: "", updated_at: "",
     import_mappings: {},
     tag_options: [],

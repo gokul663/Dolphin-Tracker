@@ -74,6 +74,20 @@ class CmsLogTests(unittest.TestCase):
         # Saved in Tracker with the mark, too.
         self.assertEqual(self.visits.list_for_store("p1", "u1").items[0].cms_logged_at, visit.cms_logged_at)
 
+    def test_an_incomplete_entry_leaves_unanswered_checks_blank_not_no(self):
+        body = form(outcome="incomplete")
+        for optional in ("stick_number", "network_type", "latest_apk", "kiosk_mode", "category", "subcategory"):
+            body.pop(optional)
+        visit = self.service().create("p1", "u1", VisitInput.model_validate({**body, "dagent_installed": None}))
+        self.assertTrue(visit.cms_logged_at)
+        [log] = self.mongo.added
+        self.assertEqual(
+            {key: log[key] for key in ("outcome", "network_type", "latest_apk", "kiosk_mode", "dagent_installed",
+                                       "category", "subcategory", "stick_number")},
+            {"outcome": "incomplete", "network_type": "", "latest_apk": "", "kiosk_mode": "",
+             "dagent_installed": "", "category": "", "subcategory": "", "stick_number": ""},
+        )
+
     def test_a_store_comment_is_written_as_a_store_entry(self):
         comment = self.service().add_comment(
             "p1", "u1", StoreCommentInput(text="Gate code 1234", visit_date="2026-11-06", dolphin_manager="Zoe"),

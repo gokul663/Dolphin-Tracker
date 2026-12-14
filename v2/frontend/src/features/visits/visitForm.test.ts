@@ -18,6 +18,16 @@ describe("visit form", () => {
     expect(venueNameOf(makeStop({ fields: {} }))).toBe("");
   });
 
+  it("an Incomplete entry needs only the date, codes and names; blank checks are sent as null", () => {
+    const form = { ...formFor(stop, screen, { installer: "Ann", manager: "Zoe", date: "2026-11-06" }), stick_number: "", outcome: "incomplete" as const };
+    expect(formErrors(form, TREE)).toEqual({});
+    expect(formErrors({ ...form, dolphin_manager: "" }, TREE)).toEqual({ dolphin_manager: "Dolphin Manager is required" });
+    expect(formErrors({ ...form, category: "Power Issues" }, TREE)).toEqual({ subcategory: "Subcategory is required" });
+    expect(toInput(form, "plan1")).toMatchObject({ network_type: null, latest_apk: null, kiosk_mode: null, dagent_installed: null, category: "" });
+    // Done still needs every detail.
+    expect(Object.keys(formErrors({ ...form, outcome: "done" }, TREE))).toContain("stick_number");
+  });
+
   it("requires the starred fields and the new number for replacements", () => {
     const form = formFor(stop, screen, { installer: "Ann", manager: "", date: "2026-11-06" });
     expect(Object.keys(formErrors(form, TREE)).sort()).toEqual(

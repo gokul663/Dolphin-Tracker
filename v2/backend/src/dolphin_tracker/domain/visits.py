@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from dolphin_tracker.domain.base import ApiModel
 from dolphin_tracker.domain.lists import clean_name
@@ -38,18 +38,20 @@ class VisitInput(ApiModel):
     visit_date: str = Field(pattern=DATE_PATTERN)
     dd_code: str = _required()
     venue_name: str = _required()
-    stick_number: str = _required()
     installer: str = _required()
     dolphin_manager: str = _required()
-    network_type: NetworkType
-    latest_apk: bool
-    kiosk_mode: bool
-    dagent_installed: bool = False  # the third per-stick check (entries before it existed read as "no")
+    # Required unless the outcome is "incomplete" (see _complete_unless_incomplete): an incomplete install may not
+    # have got that far. A check left blank is None ("not answered"), not False.
+    stick_number: str = Field(default="", max_length=200)
+    network_type: NetworkType | None = None
+    latest_apk: bool | None = None
+    kiosk_mode: bool | None = None
+    dagent_installed: bool | None = False  # the third per-stick check (entries before it existed read as "no")
     # Another WiFi this stick is on, when it is not the store's own (which lives on the store).
     wifi_ssid: str = Field(default="", max_length=200)
     wifi_password: str = Field(default="", max_length=200)
-    category: str = _required()
-    subcategory: str = _required()
+    category: str = Field(default="", max_length=200)
+    subcategory: str = Field(default="", max_length=200)
     replaced_with: str = Field(default="", max_length=200)  # required for the "replaced with" subcategories
     comments: str = Field(default="", max_length=5000)
     route_plan_id: str = Field(default="", max_length=64)  # "" → the store's active plan, if any
@@ -63,6 +65,20 @@ class VisitInput(ApiModel):
     @classmethod
     def _clean(cls, value: object) -> object:
         return clean_name(value) if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _complete_unless_incomplete(self) -> VisitInput:
+        """Every detail is required, except on an entry that leaves the screen Incomplete."""
+        if self.outcome == "incomplete":
+            return self
+        missing = [
+            name
+            for name in ("stick_number", "network_type", "latest_apk", "kiosk_mode", "dagent_installed", "category", "subcategory")
+            if getattr(self, name) in (None, "")
+        ]
+        if missing:
+            raise ValueError(f"Required unless the outcome is incomplete: {', '.join(missing)}")
+        return self
 
 
 class Visit(VisitInput):

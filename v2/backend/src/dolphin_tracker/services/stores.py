@@ -18,6 +18,7 @@ from typing import Any
 
 from dolphin_tracker.domain.addresses import parse_us_formatted_address
 from dolphin_tracker.domain.base import ApiModel
+from dolphin_tracker.domain.builtin_filters import filter_fields, filter_value
 from dolphin_tracker.domain.cursors import encode_cursor, offset_from_cursor
 from dolphin_tracker.domain.device import split_codes, venue_code_key
 from dolphin_tracker.domain.device_sync import packed_screens, shown_location, store_with_code
@@ -302,11 +303,11 @@ def parse_field_filters(texts: list[str] | None) -> list[FieldFilter]:
 def check_field_filters(project: Project, filters: list[FieldFilter]) -> dict[str, FieldDef]:
     """The schema field of each filtered key; a key that is not a filterable field, an operator its type does not
     take, or a value that is not a number / a day is refused (ValueError, a 400)."""
-    by_key = {field.key: field for field in project.field_schema}
+    by_key = filter_fields(project)
     used: dict[str, FieldDef] = {}
     for item in filters:
         field = by_key.get(item.key)
-        if field is None or not field.filterable or field.type not in FILTERABLE_TYPES:
+        if field is None or field.type not in FILTERABLE_TYPES:
             raise ValueError(f"'{item.key}' is not a filter of this project")
         if item.op not in FIELD_OPS[field.type]:
             raise ValueError(f"{field.label}: a {field.type.value} field cannot be filtered with '{item.op}'")
@@ -320,19 +321,15 @@ def check_field_filters(project: Project, filters: list[FieldFilter]) -> dict[st
     return used
 
 
-def field_text(stop: Stop, key: str) -> str:
-    value = stop.fields.get(key)
-    return "" if is_blank(value) else str(value).strip()
-
-
 def field_matches(stop: Stop, field: FieldDef, filters: list[FieldFilter]) -> bool:
     """A store against every filter on one extra field. Options of a select are OR'ed; a number's comparisons and a
     date's two ends are AND'ed. A value that cannot be read as the field's type never matches a number or a date."""
-    value = stop.fields.get(field.key)
+    value = filter_value(stop, field)
+    text = "" if is_blank(value) else str(value).strip()
     if field.type == FieldType.SELECT:
-        return field_text(stop, field.key) in {item.value for item in filters}
+        return text in {item.value for item in filters}
     if field.type in PRESENCE_TYPES:  # yes and no together keep every store
-        return ("yes" if field_text(stop, field.key) else "no") in {item.value for item in filters}
+        return ("yes" if text else "no") in {item.value for item in filters}
     if field.type == FieldType.NUMBER:
         number = read_number(value)
         if number is None:
@@ -817,11 +814,13 @@ class StoreService:
         in their order (count 0 included), values no longer among them, then "" (no value) when stores have none. Per
         filterable text, phone or email field, "yes" (has a value) and "no" with their counts."""
         result: dict[str, list[dict]] = {}
-        for spec in project.field_schema:
-            if not spec.filterable or spec.type not in (FieldType.SELECT, *PRESENCE_TYPES):
+        for spec in filter_fields(project).values():
+            if spec.type not in (FieldType.SELECT, *PRESENCE_TYPES):
                 continue
-            counts = Counter(field_text(stop, spec.key) for stop in self._filter(project, list(everything),
-                                                                                    query.without_field(spec.key)))
+            counts = Counter(
+                "" if is_blank(value := filter_value(stop, spec)) else str(value).strip()
+                for stop in self._filter(project, list(everything), query.without_field(spec.key))
+            )
             if spec.type in PRESENCE_TYPES:
                 has = sum(count for value, count in counts.items() if value)
                 result[spec.key] = [{"value": "yes", "count": has}, {"value": "no", "count": counts[""]}]

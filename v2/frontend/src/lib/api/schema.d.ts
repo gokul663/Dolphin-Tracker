@@ -3605,6 +3605,8 @@ export interface components {
             stops_per_day: number;
             /** Field Schema */
             field_schema: components["schemas"]["FieldDef-Output"][];
+            /** Builtin Filters */
+            builtin_filters: string[];
             /** Import Mappings */
             import_mappings: {
                 [key: string]: string;
@@ -3740,6 +3742,8 @@ export interface components {
             stops_per_day: number;
             /** Field Schema */
             field_schema: components["schemas"]["FieldDef-Output"][];
+            /** Builtin Filters */
+            builtin_filters: string[];
             /** Import Mappings */
             import_mappings: {
                 [key: string]: string;
@@ -3803,6 +3807,8 @@ export interface components {
             hardware_costs?: components["schemas"]["HardwareCosts-Input"] | null;
             /** Field Schema */
             field_schema?: components["schemas"]["FieldDef-Input"][] | null;
+            /** Builtin Filters */
+            builtin_filters?: string[] | null;
             /**
              * Expected Version
              * @description 409 if the project has moved past this version
@@ -5660,22 +5666,25 @@ export interface components {
             dd_code: string;
             /** Venue Name */
             venue_name: string;
-            /** Stick Number */
-            stick_number: string;
             /** Installer */
             installer: string;
             /** Dolphin Manager */
             dolphin_manager: string;
-            network_type: components["schemas"]["NetworkType"];
+            /**
+             * Stick Number
+             * @default
+             */
+            stick_number: string;
+            network_type: components["schemas"]["NetworkType"] | null;
             /** Latest Apk */
-            latest_apk: boolean;
+            latest_apk: boolean | null;
             /** Kiosk Mode */
-            kiosk_mode: boolean;
+            kiosk_mode: boolean | null;
             /**
              * Dagent Installed
              * @default false
              */
-            dagent_installed: boolean;
+            dagent_installed: boolean | null;
             /**
              * Wifi Ssid
              * @default
@@ -5686,9 +5695,15 @@ export interface components {
              * @default
              */
             wifi_password: string;
-            /** Category */
+            /**
+             * Category
+             * @default
+             */
             category: string;
-            /** Subcategory */
+            /**
+             * Subcategory
+             * @default
+             */
             subcategory: string;
             /**
              * Replaced With
@@ -5791,22 +5806,25 @@ export interface components {
             dd_code: string;
             /** Venue Name */
             venue_name: string;
-            /** Stick Number */
-            stick_number: string;
             /** Installer */
             installer: string;
             /** Dolphin Manager */
             dolphin_manager: string;
-            network_type: components["schemas"]["NetworkType"];
+            /**
+             * Stick Number
+             * @default
+             */
+            stick_number?: string;
+            network_type?: components["schemas"]["NetworkType"] | null;
             /** Latest Apk */
-            latest_apk: boolean;
+            latest_apk?: boolean | null;
             /** Kiosk Mode */
-            kiosk_mode: boolean;
+            kiosk_mode?: boolean | null;
             /**
              * Dagent Installed
              * @default false
              */
-            dagent_installed?: boolean;
+            dagent_installed?: boolean | null;
             /**
              * Wifi Ssid
              * @default
@@ -5817,10 +5835,16 @@ export interface components {
              * @default
              */
             wifi_password?: string;
-            /** Category */
-            category: string;
-            /** Subcategory */
-            subcategory: string;
+            /**
+             * Category
+             * @default
+             */
+            category?: string;
+            /**
+             * Subcategory
+             * @default
+             */
+            subcategory?: string;
             /**
              * Replaced With
              * @default
@@ -6686,7 +6710,7 @@ export interface operations {
                 source_date_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 source_date_to?: string;
-                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value) */
                 field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
@@ -6828,7 +6852,7 @@ export interface operations {
                 source_date_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 source_date_to?: string;
-                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value) */
                 field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
@@ -6932,7 +6956,7 @@ export interface operations {
                 source_date_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 source_date_to?: string;
-                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value) */
                 field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
@@ -7033,7 +7057,7 @@ export interface operations {
                 source_date_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 source_date_to?: string;
-                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value) */
                 field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
@@ -7134,7 +7158,7 @@ export interface operations {
                 source_date_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 source_date_to?: string;
-                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value) */
                 field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
@@ -7235,7 +7259,7 @@ export interface operations {
                 source_date_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 source_date_to?: string;
-                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value) */
                 field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
@@ -7339,7 +7363,7 @@ export interface operations {
                 source_date_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 source_date_to?: string;
-                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value) */
                 field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
@@ -7511,7 +7535,7 @@ export interface operations {
                 source_date_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 source_date_to?: string;
-                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value) */
                 field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;
@@ -7612,7 +7636,7 @@ export interface operations {
                 source_date_from?: string;
                 /** @description YYYY-MM-DD, inclusive; empty = open */
                 source_date_to?: string;
-                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, or is an option ("" = no value) */
+                /** @description Repeatable; an extra-field filter "<key>:<op>:<value>": gt/lt/eq a number, from/to a YYYY-MM-DD day, is an option ("" = no value), or has yes/no (a text field has a value) */
                 field?: string[] | null;
                 /** @description Nearby: with near_lng and radius_miles */
                 near_lat?: number | null;

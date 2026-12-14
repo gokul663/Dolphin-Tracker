@@ -90,6 +90,8 @@ ENVIRONMENTS: dict[str, EnvConfig] = {
         cloudfront_domain="d2nm60ijusfh0v.cloudfront.net",  # the live site (DolphinTracker-Dev-Web)
         log_retention_days=14,
         api_warm_instances=1,
+        # Every log entry saved on this site is also added to the shared MongoDB log collection (insert only).
+        cms_log_write=True,
         # Sign-in through the shared Dolphin Nexus login. Remove these three lines to deploy without a login.
         auth_issuer="https://cognito-idp.us-east-1.amazonaws.com/us-east-1_U2DnRTmXT",
         auth_jwks_url="https://cognito-idp.us-east-1.amazonaws.com/us-east-1_U2DnRTmXT/.well-known/jwks.json",

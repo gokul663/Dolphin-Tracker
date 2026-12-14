@@ -49,7 +49,12 @@ class VisitService:
         """Validate the form against the store and the pick lists and snapshot the store's details."""
         if not any(screen.id == body.screen_id for screen in stop.screens):
             raise ValidationFailed("That stick is not on this store", fields={"screen_id": "Unknown stick"})
-        category, subcategory = self._lists.resolve_category(body.category, body.subcategory)
+        # An incomplete entry may leave the issue blank; a category picked still needs a subcategory of it.
+        category, subcategory = (
+            self._lists.resolve_category(body.category, body.subcategory)
+            if body.category or body.subcategory
+            else ("", "")
+        )
         if subcategory in REPLACED_WITH_SUBCATEGORIES and not body.replaced_with:
             raise ValidationFailed(
                 f'"{subcategory}" needs the new number', fields={"replaced_with": "Required for this subcategory"}

@@ -123,6 +123,53 @@ class FieldFilterApiTests(FieldFilterBase):
         self.assertEqual(self.get("/field-check", key="visits", type="number").json()["unreadable"], 1)
 
 
+class BuiltinFilterTests(FieldFilterBase):
+    """Built-in store details switched on as filters in Settings, read as extra fields of the matching type."""
+
+    def setUp(self):
+        super().setUp()
+        project = self.projects.get("p1")
+        self.projects.put(project.model_copy(update={"builtin_filters": [
+            "installation_notes", "owner_email", "spot_visible", "cms_details_added", "committed_dolphin_screens",
+            "source_date", "outlet_status",
+        ]}))
+        stops = {stop.uid: stop for stop in self.stores.list_all("p1")}
+        stops["a"] = stops["a"].model_copy(update={"installation_notes": "Back office", "spot_visible": True,
+                                                   "committed_dolphin_screens": 3, "cms_details_added": True})
+        stops["b"] = stops["b"].model_copy(update={"owner_email": "b@x.com", "spot_visible": False,
+                                                   "committed_dolphin_screens": 1, "outlet_status": "New"})
+        self.stores.delete_all("p1")
+        self.stores.put_many("p1", list(stops.values()))
+
+    def test_text_detail_is_yes_or_no(self):
+        self.assertEqual(self.uids(field="installation_notes:has:yes"), ["a"])
+        self.assertEqual(self.uids(field="installation_notes:has:no"), ["b", "c", "d"])
+        self.assertEqual(self.uids(field="owner_email:has:yes"), ["b"])
+
+    def test_checklist_yes_no_and_unknown(self):
+        self.assertEqual(self.uids(field="spot_visible:is:Yes"), ["a"])
+        self.assertEqual(self.uids(field=["spot_visible:is:No", "spot_visible:is:"]), ["b", "c", "d"])
+        self.assertEqual(self.uids(field="cms_details_added:is:No"), ["b", "c", "d"])
+        options = [(o["value"], o["count"]) for o in self.get("/filters").json()["fields"]["spot_visible"]]
+        self.assertEqual(options, [("Yes", 1), ("No", 1), ("", 2)])
+
+    def test_count_date_and_select_details(self):
+        self.assertEqual(self.uids(field="committed_dolphin_screens:gt:2"), ["a"])
+        self.assertEqual(self.uids(field="source_date:from:2025-02-01"), ["b"])
+        self.assertEqual(self.uids(field="outlet_status:is:New"), ["b"])
+
+    def test_only_switched_on_details_filter(self):
+        self.assertEqual(self.get(field="store_ssid:has:yes").status_code, 400)
+        self.assertEqual(self.get(field="spot_visible:has:yes").status_code, 400)  # a yes/no is picked, not has
+
+    def test_settings_saves_the_list_and_refuses_others(self):
+        ok = self.client.patch("/api/projects/p1", json={"builtin_filters": ["store_ssid", "store_ssid"]})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertEqual(ok.json()["builtin_filters"], ["store_ssid"])
+        for bad in (["state"], ["store_name"], ["nope"]):
+            self.assertEqual(self.client.patch("/api/projects/p1", json={"builtin_filters": bad}).status_code, 422, bad)
+
+
 class ScreenExportTests(FieldFilterBase):
     def rows(self, **params) -> list[dict]:
         response = self.get("/export-screens.csv", **params)

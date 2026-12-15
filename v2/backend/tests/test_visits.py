@@ -210,6 +210,38 @@ class VisitServiceTests(unittest.TestCase):
             self.service.list("nope", "u1")
 
 
+class IncompleteMarksNeedsWorkTests(unittest.TestCase):
+    """A screen logged Incomplete marks the store Needs More Work (recorded); an operator clears it by hand."""
+
+    def test_incomplete_marks_and_done_leaves_it(self):
+        from dolphin_tracker.domain.status_history import StatusCause
+        from dolphin_tracker.domain.statuses import StatusOverride
+        from dolphin_tracker.repositories.status_history import InMemoryStatusHistoryRepository
+        from dolphin_tracker.services.status_history import StatusRecorder
+        from dolphin_tracker.services.stores import StoreService
+
+        projects = InMemoryProjectRepository()
+        projects.put(Project(id="p1", name="P", project_type=ProjectType.OFFLINE))
+        stores = InMemoryStoreRepository()
+        stores.put_many("p1", [make_stop()])
+        history = InMemoryStatusHistoryRepository()
+        store_service = StoreService(stores, projects, recorder=StatusRecorder(history))
+        service = VisitService(InMemoryVisitRepository(stores), stores, projects, ListService(InMemoryListRepository()),
+                               store_service=store_service)
+        service.create("p1", "u1", VisitInput.model_validate(form(outcome="done")))
+        self.assertEqual(stores.get("p1", "u1").status_override, "")
+        service.create("p1", "u1", VisitInput.model_validate(form(outcome="incomplete")), logged_by="Ann")
+        stop = stores.get("p1", "u1")
+        self.assertEqual((stop.status_override, stop.store_status), ("needs_more_work", "Needs More Work"))
+        changes = history.list_for_store("p1", "u1").items
+        self.assertEqual([(c.cause, c.to_status, c.by) for c in changes],
+                         [(StatusCause.VISIT_INCOMPLETE, "Needs More Work", "Ann")])
+        store_service.set_status_override("p1", "u1", StatusOverride.NONE, by="Op")  # the operator clears it
+        self.assertEqual(stores.get("p1", "u1").status_override, "")
+        with self.assertRaises(ValidationFailed):  # Done is not set by hand any more
+            store_service.set_status_override("p1", "u1", StatusOverride.DONE)
+
+
 class VisitsApiTests(unittest.TestCase):
     def setUp(self):
         self.projects = InMemoryProjectRepository()

@@ -10,7 +10,7 @@ from dolphin_tracker.domain.errors import NotFoundError
 from dolphin_tracker.domain.lists import NameEntry, NameListKind, clean_name, name_key
 from dolphin_tracker.domain.models import ProjectType
 from dolphin_tracker.domain.route_plans import PlanStatus, PlanStopState, RoutePlanBundle
-from dolphin_tracker.domain.statuses import StatusBucket, store_assignment, store_bucket_of
+from dolphin_tracker.domain.statuses import STORE_GROUP_ATTRIBUTES, StatusBucket, item_group, store_assignment
 from dolphin_tracker.repositories.projects import ProjectRepository
 from dolphin_tracker.repositories.route_plans import RoutePlanRepository
 from dolphin_tracker.repositories.stores import StoreRepository
@@ -64,11 +64,13 @@ class TechnicianService:
             page = self._projects.list(limit=50, cursor=cursor)
             for project in page.items:
                 kind = field.get(project.project_type, "mixed")
-                for item in self._stores.list_projected(project.id, ("installer_name", "install_type", "status")):
+                for item in self._stores.list_projected(
+                    project.id, ("installer_name", "install_type", *STORE_GROUP_ATTRIBUTES),
+                ):
                     technician, _ = store_assignment(clean_name(item.get("installer_name") or ""),
                                                      item.get("install_type") or "")
                     try:
-                        done = store_bucket_of(item.get("status") or "Upcoming") == StatusBucket.COMPLETED
+                        done = item_group(item) == StatusBucket.COMPLETED
                     except ValueError:  # a status from before the current ones: not counted
                         done = False
                     if done and technician and name_key(technician) == key:

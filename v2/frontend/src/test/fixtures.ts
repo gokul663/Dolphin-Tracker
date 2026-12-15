@@ -1,6 +1,7 @@
 import type { ImportRow, Kpi, Project, ProjectSummary, Screen, ScreenStatus, Stop } from "@/lib/api/types";
 import { STOP_STATUSES } from "@/lib/api/types";
 import { DEFAULT_SCHEMA_FOR_TESTS } from "@/test/schema";
+import { storeGroup } from "@/lib/status";
 
 export function makeProject(overrides: Partial<Project> = {}): Project {
   return {
@@ -67,6 +68,9 @@ export function makeStop(overrides: Partial<Stop> = {}): Stop {
     installer: "Ann", day: 1, seq: 0, fields: {}, screens: [makeScreen({ id: `${overrides.uid ?? "u1"}-s1`, status })],
     status, comment: "", review_notes: "", additional_task: false, installer_name: "", route_stale: false, route_plan_id: "",
     last_planned_at: "", screen_visits: {}, last_visit_at: "",
+    // The store's own status, as the server works it out from the status, route and any set by hand.
+    status_override: "", status_override_by: "", status_override_at: "",
+    store_status: storeGroup(status, overrides.route_plan_id ?? "", overrides.status_override ?? ""),
     updated_at: "2026-10-01T00:00:00+00:00", updated_by: "", needs_attention: [], device: null,
     device_alert_ignored: "",
     // Tag, mismatch ignore and the numbers the server works out from the screens (pass them when a test needs them).

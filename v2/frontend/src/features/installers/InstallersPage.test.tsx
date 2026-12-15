@@ -116,6 +116,29 @@ describe("Installers page", () => {
     expect((within(await screen.findByRole("dialog")).getByLabelText("Full name *") as HTMLInputElement).value).toBe("Zed");
   });
 
+  it("maps a name on store records to an installer (the same person under another name)", async () => {
+    const { calls } = mockApi({
+      "GET /api/lists/installers": () => ({ items: [entry("Daniel George", { phone: "555 010 2000" })], next_cursor: null }),
+      "GET /api/lists/installers/work": () => ({
+        installers: [{ name: "Daniel George", stores: 0, screens_done: 0, screens_upcoming: 0, to_sync: 0 }],
+        unlisted: [{ name: "Danny", stores: 1, screens_done: 1, screens_upcoming: 0, to_sync: 0 }],
+      }),
+      "POST /api/lists/installers/map": () => ({ installer: "Daniel George", alias: "Danny", stores_renamed: 1, plans_renamed: 0 }),
+    });
+    renderWithProviders(<InstallersPage />);
+    const row = await screen.findByRole("listitem", { name: "Danny" });
+    await waitFor(() => expect((within(row).getByRole("button", { name: "Map Danny to an installer" }) as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(within(row).getByRole("button", { name: "Map Danny to an installer" }));
+    const dialog = await screen.findByRole("dialog", { name: "Map Danny to an installer" });
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Installer" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Daniel George" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Map to Daniel George" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.url.pathname.endsWith("/installers/map"))?.body).toEqual({ name: "Danny", to: "Daniel George" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("a name on a record that matches no installer gets a mark; case and spacing do not matter", async () => {
     mockApi({ "GET /api/lists/installers": () => ({ items: [entry("Ann Lee", { phone: "555 010 2000" })], next_cursor: null }) });
     renderWithProviders(

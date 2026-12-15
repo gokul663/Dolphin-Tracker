@@ -71,11 +71,9 @@ class VisitInput(ApiModel):
         """Every detail is required, except on an entry that leaves the screen Incomplete."""
         if self.outcome == "incomplete":
             return self
-        missing = [
-            name
-            for name in ("stick_number", "network_type", "latest_apk", "kiosk_mode", "dagent_installed", "category", "subcategory")
-            if getattr(self, name) in (None, "")
-        ]
+        details = ("stick_number", "network_type", "latest_apk", "kiosk_mode", "dagent_installed", "category",
+                   "subcategory")
+        missing = [name for name in details if getattr(self, name) in (None, "")]
         if missing:
             raise ValueError(f"Required unless the outcome is incomplete: {', '.join(missing)}")
         return self

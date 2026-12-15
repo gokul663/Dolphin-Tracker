@@ -15,6 +15,7 @@ const SettingsTab = lazy(() => import("@/features/settings/SettingsTab").then((m
 
 const InstallersPage = lazy(() => import("@/features/installers/InstallersPage").then((m) => ({ default: m.InstallersPage })));
 const LogVisitPage = lazy(() => import("@/features/logvisit/LogVisitPage").then((m) => ({ default: m.LogVisitPage })));
+const StatusHistoryPage = lazy(() => import("@/features/statushistory/StatusHistoryPage").then((m) => ({ default: m.StatusHistoryPage })));
 
 const tab = (element: ReactNode) => (
   <Suspense fallback={<div className="p-6 text-center font-mono text-sm text-slate-500">Loading…</div>}>{element}</Suspense>
@@ -47,6 +48,7 @@ export const router = createBrowserRouter([
       { path: "planner/:planId", element: tab(<PlanPage />) },
       { path: "installers", element: tab(<InstallersPage />) },
       { path: "log-visit", element: tab(<LogVisitPage />) },
+      { path: "status-history", element: tab(<StatusHistoryPage />) },
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },

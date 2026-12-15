@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { usePlanMutations } from "@/features/planner/api";
 import { installerBody, InstallerRows, installerProblems, type InstallerDraft } from "@/features/planner/InstallerRows";
-import { isVisited, maxHoursText, nextWorkingDay, parseMaxHours } from "@/features/planner/planModel";
+import { isVisited, maxHoursText, nextWorkingDay, parseMaxHours, todayIso } from "@/features/planner/planModel";
 import { StartLocationField } from "@/features/planner/StartLocationField";
 import { StorePicker } from "@/features/planner/StorePicker";
 import { skippedMessage } from "@/features/planner/PlanWizard";
@@ -22,6 +22,58 @@ interface DialogProps {
 }
 
 const failure = (error: unknown, fallback: string) => toast.error(error instanceof Error ? error.message : fallback);
+
+/** Run the plan from today (it started late, or starts early): the current day moves to today when nothing is
+ *  logged on it, else a new day starts today and the logged visits keep their day. */
+export function StartTodayDialog({ bundle, open, onClose }: DialogProps) {
+  const { plan } = bundle;
+  const current = plan.days.at(-1)!;
+  const mutations = usePlanMutations(plan.id);
+  const [recalculate, setRecalculate] = useState(false);
+  useEffect(() => {
+    if (open) setRecalculate(false);
+  }, [open]);
+  const today = todayIso();
+  const logged = bundle.stops.some((stop) => stop.day === current.number && (stop.outcome !== "" || stop.visited_screens.length > 0));
+  const submit = async () => {
+    try {
+      await mutations.startToday.mutateAsync({ date: today, recalculate, version: plan.version });
+      toast.success(logged ? `Day ${current.number + 1} started today` : `Day ${current.number} moved to ${today}`);
+      onClose();
+    } catch (error) {
+      failure(error, "Could not start the plan today");
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Start today</DialogTitle>
+          <DialogDescription>
+            {logged
+              ? `Day ${current.number} (${current.date}) has visits logged, so it keeps its date. Day ${current.number + 1} starts today, ${today}, with the stores still to visit.`
+              : `Day ${current.number} was planned for ${current.date}. It moves to today, ${today}, and the forecast days follow. The stores and their order stay as they are.`}
+          </DialogDescription>
+        </DialogHeader>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={recalculate} onChange={(event) => setRecalculate(event.target.checked)} />
+          <span>
+            Also recalculate the routes
+            <span className="block text-xs text-slate-500">
+              Lays the open stores out again from today's starts. Locked days and pinned stores stay. Leave it off to keep any order you arranged by hand.
+            </span>
+          </span>
+        </label>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={() => void submit()} disabled={mutations.startToday.isPending}>
+            {mutations.startToday.isPending && <Loader2 className="animate-spin" />} Start today
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /** Close today and plan the next day: a new date, and per installer where they start (default: last visited stop). */
 export function NextDayDialog({ bundle, open, onClose }: DialogProps) {

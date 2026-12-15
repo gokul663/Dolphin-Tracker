@@ -114,7 +114,9 @@ class DynamoStoreRepository:
 
     @staticmethod
     def _to_item(project_id: str, stop: Stop) -> dict[str, Any]:
-        return {**Keys.stop(project_id, stop.uid), "entity": "STOP", **to_ddb(stop.model_dump(mode="json"))}
+        # `store_status` is worked out on every read (route and hand-set status change apart from the item).
+        return {**Keys.stop(project_id, stop.uid), "entity": "STOP",
+                **to_ddb(stop.model_dump(mode="json", exclude={"store_status"}))}
 
     @staticmethod
     def _from_item(item: dict[str, Any]) -> Stop:

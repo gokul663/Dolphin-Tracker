@@ -1,5 +1,6 @@
 /** One thin, typed function per endpoint (AGENT-HANDOFF §4). Hooks in `the per-feature api.ts modules` wrap these. */
-import { api, apiUrl, fetchJson, uploadFile } from "@/lib/api/client";
+import { api, apiUrl, errorMessage, fetchJson, uploadFile } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import type {
   VisitSearchResult,
   AppendResult,
@@ -51,7 +52,8 @@ import type {
   VisitInput, OverwriteField, ReviewAdd, OverwriteResult, PaList, ReviewItem, ReviewPage, OtherPaScreen, OtherPaPage, LogPage, UploadList, SyncResult, PopulateResult, StoreOverview, DayInsert, DayLockSet, StopMove, StopMark, InsertOptions, InsertQuery, StorePage, ScreenPage, FieldCheck, PlaceHit, InstallerSave, InstallerSaved, InstallerWorkReport, ScreenSheetResult } from "@/lib/api/types";
 import type { StorePageParams } from "@/lib/api/keys";
 import type { StatusBucket } from "@/lib/status";
-import type { StoreComment, StoreCommentInput } from "@/lib/api/types";
+import type { StartToday } from "@/lib/api/types";
+import type { StatusChangeView, StatusOverride, StatusSummary, StoreComment, StoreCommentInput } from "@/lib/api/types";
 
 /** The store list/pins/export/facet query (STORE-MODEL §5). Repeated values OR together; filters AND. */
 export interface StoreFilters {
@@ -313,12 +315,40 @@ export const storeSearchApi = {
 
 const plan = (id: string) => `/route-plans/${enc(id)}`;
 
+/** A plan job as `GET /route-plans/jobs/{id}` returns it: once succeeded, what the plain call would have answered. */
+interface PlanJob {
+  id: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  message: string;
+  result_status: number | null;
+  result: unknown;
+}
+
+export const PLAN_JOB_POLL_MS = 1_000;
+const PLAN_JOB_LIMIT_MS = 15 * 60_000; // the worker's own limit
+
+/** Start a plan job and wait for it: resolves with the answer's body, or throws it as an ApiError. */
+async function planJob<T>(path: string, body: RoutePlanCreate): Promise<T> {
+  let job = await api<PlanJob>(path, { method: "POST", body });
+  const until = Date.now() + PLAN_JOB_LIMIT_MS;
+  while (job.status === "queued" || job.status === "running") {
+    if (Date.now() > until) throw new ApiError(504, "The plan is taking too long; try again");
+    await new Promise((resolve) => setTimeout(resolve, PLAN_JOB_POLL_MS));
+    job = await api<PlanJob>(`/route-plans/jobs/${enc(job.id)}`);
+  }
+  if (job.status === "failed") throw new ApiError(500, job.message || "The plan could not be worked out");
+  const status = job.result_status ?? 500;
+  if (status >= 400) throw new ApiError(status, errorMessage(job.result, `Error ${status}`), job.result);
+  return job.result as T;
+}
+
 export const routePlansApi = {
   list: (status: PlanStatus, params: { limit?: number; cursor?: string | null } = {}) =>
     api<Page<RoutePlan>>("/route-plans", { query: { status, limit: params.limit, cursor: params.cursor } }),
   get: (id: string) => api<RoutePlanBundle>(plan(id)),
-  preview: (body: RoutePlanCreate) => api<PlanPreview>("/route-plans/preview", { method: "POST", body }),
-  create: (body: RoutePlanCreate) => api<PlanResult>("/route-plans", { method: "POST", body }),
+  // Worked out on the worker (a large plan takes longer than the API may): start the job, wait for its answer.
+  preview: (body: RoutePlanCreate) => planJob<PlanPreview>("/route-plans/preview/jobs", body),
+  create: (body: RoutePlanCreate) => planJob<PlanResult>("/route-plans/jobs", body),
   update: (id: string, body: RoutePlanUpdate) => api<RoutePlanBundle>(plan(id), { method: "PATCH", body }),
   addStores: (id: string, body: PlanStoresAdd) => api<PlanResult>(`${plan(id)}/stores`, { method: "POST", body }),
   removeStop: (id: string, projectId: string, uid: string) =>
@@ -329,6 +359,7 @@ export const routePlansApi = {
       body: { installer, version },
     }),
   nextDay: (id: string, body: NextDay) => api<RoutePlanBundle>(`${plan(id)}/next-day`, { method: "POST", body }),
+  startToday: (id: string, body: StartToday) => api<RoutePlanBundle>(`${plan(id)}/start-today`, { method: "POST", body }),
   setDayLock: (id: string, body: DayLockSet) => api<RoutePlanBundle>(`${plan(id)}/days/lock`, { method: "POST", body }),
   insertOptions: (id: string, body: InsertQuery) =>
     api<InsertOptions>(`${plan(id)}/days/insert-options`, { method: "POST", body }),
@@ -360,6 +391,8 @@ export const listsApi = {
   installerWork: () => api<InstallerWorkReport>("/lists/installers/work"),
   /** Stores whose technician matches an installer in another case take the list's spelling. */
   syncInstallers: () => api<{ stores_updated: number }>("/lists/installers/sync", { method: "POST" }),
+  mapInstaller: (name: string, to: string) =>
+    api<{ installer: string; alias: string; stores_renamed: number; plans_renamed: number }>("/lists/installers/map", { method: "POST", body: { name, to } }),
   categories: () => api<Category[]>("/lists/categories"),
   saveCategories: (categories: CategoryInput[]) =>
     api<Category[]>("/lists/categories", { method: "PUT", body: { categories } }),
@@ -382,6 +415,22 @@ export const storeCommentsApi = {
     }),
   create: (projectId: string, uid: string, body: StoreCommentInput) =>
     api<StoreComment>(`/projects/${enc(projectId)}/stores/${enc(uid)}/comments`, { method: "POST", body }),
+};
+
+/** A store's status set by hand (Needs More Work, Done, "" to clear), and the store status history. */
+export const storeStatusApi = {
+  setOverride: (projectId: string, uid: string, value: StatusOverride) =>
+    api<Stop>(`/projects/${enc(projectId)}/stores/${enc(uid)}/status-override`, { method: "PUT", body: { value } }),
+  history: (projectId: string, uid: string, params: { limit?: number; cursor?: string | null } = {}) =>
+    api<Page<StatusChangeView>>(`/projects/${enc(projectId)}/stores/${enc(uid)}/status-history`, {
+      query: { limit: params.limit, cursor: params.cursor },
+    }),
+  between: (params: { start: string; end: string; projectId?: string; toStatus?: string; limit?: number; cursor?: string | null }) =>
+    api<Page<StatusChangeView>>("/status-history", {
+      query: { start: params.start, end: params.end, project_id: params.projectId || undefined, to_status: params.toStatus || undefined, limit: params.limit, cursor: params.cursor },
+    }),
+  summary: (start: string, end: string, projectId = "") =>
+    api<StatusSummary>("/status-history/summary", { query: { start, end, project_id: projectId || undefined } }),
 };
 
 /** Log Visit: stores of every project by a screen's DD code or stick number, or the store's name, ExtID or address. */

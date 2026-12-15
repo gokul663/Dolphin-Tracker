@@ -27,13 +27,14 @@ class ScreenStatus(StrEnum):
     CANCELLED = "Cancelled"  # never registered a screen: the location was dropped
 
 
-# Least-progressed first: the store takes the first status any of its screens has (§4.2).
+# Least-progressed first: the store takes the first status any of its screens has (§4.2). Needs More Work comes
+# before all: a screen someone has to look into makes the whole store need work (it supersedes the rest).
 STATUS_PRECEDENCE: tuple[ScreenStatus, ...] = (
+    ScreenStatus.NEEDS_MORE_WORK,
     ScreenStatus.UPCOMING,
     ScreenStatus.INVITATION_EMAIL_SENT,
     ScreenStatus.SHIPPED,
     ScreenStatus.DELIVERED,
-    ScreenStatus.NEEDS_MORE_WORK,
     ScreenStatus.NOT_REGISTERED,
     ScreenStatus.OFFLINE,
     ScreenStatus.COMPLETED,
@@ -74,14 +75,16 @@ STATUS_ALIASES: dict[str, ScreenStatus] = {
 
 
 class StatusBucket(StrEnum):
-    """The groups the UI shows (KPI bubbles, filter chips, map colours). Stored statuses keep all nine.
+    """The groups the UI shows (KPI bubbles, filter chips, map colours). Stored statuses keep all ten.
 
     Not Registered is a screen's group only. A store is never "not registered": one whose least-progressed screen
-    is Not Registered reads In Progress (STORE_BUCKET_OF), a group only stores have. The in-between work statuses
-    (Invitation Email Sent, Shipped, Delivered, Serviced - Needs More Work) still count as Upcoming."""
+    is Not Registered reads In Progress (STORE_BUCKET_OF), as does a store on an active route plan (`store_group`).
+    The in-between work statuses (Invitation Email Sent, Shipped, Delivered) still count as Upcoming. Needs More
+    Work is its own group, and a store's comes before every other (`store_group`)."""
 
     COMPLETED = "Completed"
     UPCOMING = "Upcoming"
+    NEEDS_MORE_WORK = "Needs More Work"
     IN_PROGRESS = "In Progress"
     OFFLINE = "Offline"
     NOT_REGISTERED = "Not Registered"
@@ -94,7 +97,7 @@ BUCKET_OF: dict[ScreenStatus, StatusBucket] = {
     ScreenStatus.INVITATION_EMAIL_SENT: StatusBucket.UPCOMING,
     ScreenStatus.SHIPPED: StatusBucket.UPCOMING,
     ScreenStatus.DELIVERED: StatusBucket.UPCOMING,
-    ScreenStatus.NEEDS_MORE_WORK: StatusBucket.UPCOMING,
+    ScreenStatus.NEEDS_MORE_WORK: StatusBucket.NEEDS_MORE_WORK,
     ScreenStatus.COMPLETED: StatusBucket.COMPLETED,
     ScreenStatus.OFFLINE: StatusBucket.OFFLINE,
     ScreenStatus.NOT_REGISTERED: StatusBucket.NOT_REGISTERED,
@@ -104,6 +107,7 @@ BUCKET_OF: dict[ScreenStatus, StatusBucket] = {
 BUCKET_ORDER: tuple[StatusBucket, ...] = (
     StatusBucket.COMPLETED,
     StatusBucket.UPCOMING,
+    StatusBucket.NEEDS_MORE_WORK,
     StatusBucket.OFFLINE,
     StatusBucket.NOT_REGISTERED,
     StatusBucket.CANCELLED,
@@ -126,8 +130,49 @@ def bucket_of(status: object) -> StatusBucket:
 
 
 def store_bucket_of(status: object) -> StatusBucket:
-    """A store's group, from its derived status."""
+    """A store's group from its screens alone (no route, no status set by hand): see `store_group`."""
     return STORE_BUCKET_OF[ScreenStatus(status)]
+
+
+class StatusOverride(StrEnum):
+    """A store status set by hand (Log Visit), over what the screens say. "" = none."""
+
+    NONE = ""
+    NEEDS_MORE_WORK = "needs_more_work"
+    DONE = "done"
+
+
+# Groups a route does not turn In Progress: the work there is over.
+_SETTLED = frozenset({StatusBucket.COMPLETED, StatusBucket.ARCHIVED, StatusBucket.CANCELLED})
+
+
+def store_group(status: object, route_plan_id: object = "", override: object = "") -> StatusBucket:
+    """A store's group, by these rules in order:
+
+    1. Needs More Work, set by hand or on any screen: someone has to find out what is wrong, so it supersedes all.
+    2. Done, set by hand: Completed.
+    3. On an active route plan: In Progress until every screen is Completed (then Completed: the store moves on
+       by itself while logging). An Offline screen keeps it In Progress.
+    4. Otherwise the screens' group (`store_bucket_of`)."""
+    screens = ScreenStatus(status or ScreenStatus.UPCOMING)
+    if override == StatusOverride.NEEDS_MORE_WORK or screens == ScreenStatus.NEEDS_MORE_WORK:
+        return StatusBucket.NEEDS_MORE_WORK
+    if override == StatusOverride.DONE:
+        return StatusBucket.COMPLETED
+    group = STORE_BUCKET_OF[screens]
+    if route_plan_id and group not in _SETTLED:
+        return StatusBucket.IN_PROGRESS
+    return group
+
+
+# What a projected read needs to work out `store_group`.
+STORE_GROUP_ATTRIBUTES = ("status", "route_plan_id", "status_override")
+
+
+def item_group(item: dict[str, Any]) -> StatusBucket:
+    """`store_group` of a projected store item."""
+    return store_group(item.get("status") or ScreenStatus.UPCOMING.value, item.get("route_plan_id") or "",
+                       item.get("status_override") or "")
 
 
 class InstallType(StrEnum):

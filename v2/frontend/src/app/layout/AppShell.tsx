@@ -18,6 +18,7 @@ const NAV: { to: string; label: string; match: (path: string) => boolean; permis
   { to: "/installers", label: "Installers", match: (path: string) => path.startsWith("/installers") },
   // Shown only to those who may log a visit (the page offers nothing else).
   { to: "/log-visit", label: "Log Visit", match: (path: string) => path.startsWith("/log-visit"), permission: "visits.log" },
+  { to: "/status-history", label: "Status History", match: (path: string) => path.startsWith("/status-history"), permission: "reports.view" },
 ];
 
 /** The signed-in person's Google photo, or their initials on the brand colour when there is none. */

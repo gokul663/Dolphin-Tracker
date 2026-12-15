@@ -32,8 +32,10 @@ class VisitSearchTests(unittest.TestCase):
         self.stores.put_many("p2", [
             store("b1", "Main Deli", "40 Main St", "DD_ABC1234", city="Macon"),
         ])
-        # The CMS data's all-venues list is not a project: never searched.
-        self.stores.put_many(VENUES_PROJECT_ID, [store("v1", "Venue Main", "1 Main St", "DD_ABC123")])
+        # The CMS data's all-venues list: a venue whose code is on a project's store is that store (v1, hidden);
+        # one in no project is found as "Not in a project" (v2).
+        self.stores.put_many(VENUES_PROJECT_ID, [store("v1", "Venue Main", "1 Main St", "DD_ABC123"),
+                                                 store("v2", "Lone Venue", "9 Elm Rd", "DD_LONE77")])
         app = create_app()
         app.dependency_overrides[get_project_repository] = lambda: self.projects
         app.dependency_overrides[get_store_repository] = lambda: self.stores
@@ -56,6 +58,12 @@ class VisitSearchTests(unittest.TestCase):
         self.assertEqual(row["matched_screen_ids"], ["a1-s0"])
         self.assertEqual(row["project_name"], "Alpha")
         self.assertEqual([s["venue_id"] for s in row["screens"]], ["DD_ABC123", "DD-XYZ999"])
+
+    def test_a_venue_in_no_project_is_found_once(self):
+        [row] = self.search("DD_LONE77")["items"]
+        self.assertEqual((row["uid"], row["project_id"], row["project_name"]),
+                         ("v2", VENUES_PROJECT_ID, "Not in a project"))
+        self.assertNotIn("v1", self.uids("1 Main St"))
 
     def test_part_of_a_code_and_a_stick_number(self):
         self.assertEqual(sorted(self.uids("ABC12")), ["a1", "b1"])

@@ -25,7 +25,7 @@ describe("MapView", () => {
     await screen.findByText(/no Google Maps browser key/);
     const legend = screen.getByRole("list", { name: "Status colours" });
     expect(within(legend).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Upcoming 1", "Online 1", "Offline 0", "Archived 1", "Cancelled 0", "In Progress 0", // stores: In Progress
+      "Upcoming 1", "Needs More Work 0", "Online 1", "Offline 0", "Archived 1", "Cancelled 0", "In Progress 0", // stores: In Progress
     ]);
     expect(within(screen.getByRole("group", { name: "Map legend" })).queryAllByRole("button")).toEqual([]);
     // Each status has its own light → dark bubble scale right under its name.

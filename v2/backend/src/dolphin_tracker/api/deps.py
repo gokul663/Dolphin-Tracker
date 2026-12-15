@@ -18,6 +18,11 @@ from dolphin_tracker.repositories.jobs import DynamoJobRepository, JobRepository
 from dolphin_tracker.repositories.lists import DynamoListRepository, ListRepository
 from dolphin_tracker.repositories.projects import DynamoProjectRepository, ProjectRepository
 from dolphin_tracker.repositories.route_plans import DynamoRoutePlanRepository, RoutePlanRepository
+from dolphin_tracker.repositories.status_history import (
+    DynamoStatusHistoryRepository,
+    InMemoryStatusHistoryRepository,
+    StatusHistoryRepository,
+)
 from dolphin_tracker.repositories.stores import DynamoStoreRepository, StoreRepository
 from dolphin_tracker.repositories.visits import DynamoVisitRepository, VisitRepository
 from dolphin_tracker.repositories.worker_invoker import WorkerInvoker, make_invoker
@@ -29,10 +34,12 @@ from dolphin_tracker.services.imports import ImportService
 from dolphin_tracker.services.jobs import JobService
 from dolphin_tracker.services.lists import InstallerWorkService, ListService
 from dolphin_tracker.services.places import PlacesService
+from dolphin_tracker.services.plan_jobs import PlanJobService
 from dolphin_tracker.services.projects import ProjectService
 from dolphin_tracker.services.route_plans import RoutePlanService
 from dolphin_tracker.services.routing import RoutingService
 from dolphin_tracker.services.screen_sheet import ScreenSheetService
+from dolphin_tracker.services.status_history import StatusHistoryService, StatusRecorder
 from dolphin_tracker.services.store_search import StoreSearchService
 from dolphin_tracker.services.stores import StoreService
 from dolphin_tracker.services.technician import TechnicianService
@@ -59,6 +66,22 @@ def get_project_repository(table: Annotated[object, Depends(get_table)]) -> Proj
 
 def get_store_repository(table: Annotated[object, Depends(get_table)]) -> StoreRepository:
     return DynamoStoreRepository(table)
+
+
+def get_status_history_repository(
+    table: Annotated[object, Depends(get_table)],
+    stores: Annotated[StoreRepository, Depends(get_store_repository)],
+) -> StatusHistoryRepository:
+    """Kept beside the stores: in the table with them, or in memory when the stores are (tests)."""
+    if isinstance(stores, DynamoStoreRepository):
+        return DynamoStatusHistoryRepository(table)
+    return InMemoryStatusHistoryRepository()
+
+
+def get_status_recorder(
+    history: Annotated[StatusHistoryRepository, Depends(get_status_history_repository)],
+) -> StatusRecorder:
+    return StatusRecorder(history)
 
 
 def get_job_repository(table: Annotated[object, Depends(get_table)]) -> JobRepository:
@@ -160,8 +183,9 @@ def get_store_service(
     stores: Annotated[StoreRepository, Depends(get_store_repository)],
     projects: Annotated[ProjectRepository, Depends(get_project_repository)],
     geocoder: Annotated[GoogleGeocoder, Depends(get_geocoder)],
+    recorder: Annotated[StatusRecorder, Depends(get_status_recorder)],
 ) -> StoreService:
-    return StoreService(stores, projects, geocoder)
+    return StoreService(stores, projects, geocoder, recorder)
 
 
 def get_route_plan_repository(table: Annotated[object, Depends(get_table)]) -> RoutePlanRepository:
@@ -183,8 +207,18 @@ def get_route_plan_service(
     projects: Annotated[ProjectRepository, Depends(get_project_repository)],
     lists: Annotated[ListService, Depends(get_list_service)],
     settings: SettingsDep,
+    recorder: Annotated[StatusRecorder, Depends(get_status_recorder)],
 ) -> RoutePlanService:
-    return RoutePlanService(plans, stores, projects, lists, _drive_times(resolve_google_server_key(settings)))
+    return RoutePlanService(plans, stores, projects, lists, _drive_times(resolve_google_server_key(settings)),
+                            recorder)
+
+
+def get_plan_job_service(
+    jobs: Annotated[JobRepository, Depends(get_job_repository)],
+    files: Annotated[FileStore, Depends(get_file_store)],
+    invoker: Annotated[WorkerInvoker, Depends(get_worker_invoker)],
+) -> PlanJobService:
+    return PlanJobService(jobs, files, invoker)
 
 
 def get_technician_service(
@@ -221,10 +255,11 @@ def get_visit_service(
     projects: Annotated[ProjectRepository, Depends(get_project_repository)],
     lists: Annotated[ListService, Depends(get_list_service)],
     plans: Annotated[RoutePlanService, Depends(get_route_plan_service)],
+    store_service: Annotated[StoreService, Depends(get_store_service)],
     settings: SettingsDep,
 ) -> VisitService:
     cms_logs = CmsLogWriter(get_device_data(settings), enabled=settings.cms_log_write)
-    return VisitService(visits, stores, projects, lists, plans, cms_logs)
+    return VisitService(visits, stores, projects, lists, plans, cms_logs, store_service)
 
 
 def get_places_service(geocoder: Annotated[GoogleGeocoder, Depends(get_geocoder)]) -> PlacesService:
@@ -257,8 +292,25 @@ def get_device_sync_service(
     source: Annotated[DeviceDataSource | None, Depends(get_device_data)],
     store_service: Annotated[StoreService, Depends(get_store_service)],
     geocoder: Annotated[GoogleGeocoder, Depends(get_geocoder)],
+    recorder: Annotated[StatusRecorder, Depends(get_status_recorder)],
 ) -> DeviceSyncService:
-    return DeviceSyncService(projects, stores, reviews, source, store_service, geocoder)
+    return DeviceSyncService(projects, stores, reviews, source, store_service, geocoder, recorder)
+
+
+def get_status_history_service(
+    history: Annotated[StatusHistoryRepository, Depends(get_status_history_repository)],
+    projects: Annotated[ProjectRepository, Depends(get_project_repository)],
+    plans: Annotated[RoutePlanRepository, Depends(get_route_plan_repository)],
+) -> StatusHistoryService:
+    def project_name(project_id: str) -> str:
+        project = projects.get(project_id)
+        return project.name if project else ""
+
+    def plan_name(plan_id: str) -> str:
+        plan = plans.get(plan_id)
+        return plan.name if plan else ""
+
+    return StatusHistoryService(history, project_name, plan_name)
 
 
 def get_db_probe(settings: SettingsDep) -> Callable[[], bool]:

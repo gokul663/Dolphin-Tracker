@@ -9,8 +9,10 @@ from dolphin_tracker.domain.models import HardwareCosts, Screen, ScreenInput, Sc
 from dolphin_tracker.domain.statuses import (
     BUCKET_OF,
     StatusBucket,
+    StatusOverride,
     install_type_from_sheet,
     normalize_screen_status,
+    store_group,
 )
 from dolphin_tracker.services.stores import facet_values, fulfillment
 from tests.fakes import report_row
@@ -28,8 +30,27 @@ class BucketTests(unittest.TestCase):
         self.assertEqual(set(BUCKET_OF), set(ScreenStatus))
         self.assertEqual(BUCKET_OF[ScreenStatus.ARCHIVED], StatusBucket.ARCHIVED)  # its own group, apart from Cancelled
         self.assertEqual(BUCKET_OF[ScreenStatus.NOT_REGISTERED], StatusBucket.NOT_REGISTERED)
-        for status in ("Invitation Email Sent", "Shipped", "Delivered", "Serviced - Needs More Work"):
-            self.assertEqual(BUCKET_OF[ScreenStatus(status)], StatusBucket.UPCOMING)  # no In Progress group for now
+        for status in ("Invitation Email Sent", "Shipped", "Delivered"):
+            self.assertEqual(BUCKET_OF[ScreenStatus(status)], StatusBucket.UPCOMING)
+        self.assertEqual(BUCKET_OF[ScreenStatus.NEEDS_MORE_WORK], StatusBucket.NEEDS_MORE_WORK)  # its own group
+
+    def test_store_group_rules(self):
+        G, Hand = StatusBucket, StatusOverride
+        # 1. Needs More Work, by hand or on a screen, supersedes everything (a route, Done, Completed screens).
+        self.assertEqual(store_group("Completed", "plan1", Hand.NEEDS_MORE_WORK), G.NEEDS_MORE_WORK)
+        self.assertEqual(store_group("Serviced - Needs More Work", "plan1", Hand.DONE), G.NEEDS_MORE_WORK)
+        # 2. Done by hand.
+        self.assertEqual(store_group("Upcoming", "plan1", Hand.DONE), G.COMPLETED)
+        # 3. On a route: In Progress until every screen is Completed; Offline keeps it In Progress.
+        self.assertEqual(store_group("Upcoming", "plan1"), G.IN_PROGRESS)
+        self.assertEqual(store_group("Offline", "plan1"), G.IN_PROGRESS)
+        self.assertEqual(store_group("Completed", "plan1"), G.COMPLETED)
+        self.assertEqual(store_group("Archived", "plan1"), G.ARCHIVED)
+        # 4. Off a route: the screens' group (Not Registered reads In Progress, Offline stays Offline).
+        self.assertEqual(store_group("Offline"), G.OFFLINE)
+        self.assertEqual(store_group("Not Registered"), G.IN_PROGRESS)
+        self.assertEqual(stop("x", "Upcoming", route_plan_id="p").store_status, G.IN_PROGRESS)
+        self.assertEqual(stop("y", "Upcoming", "Serviced - Needs More Work").store_status, G.NEEDS_MORE_WORK)
 
     def test_cancelled_location_is_cancelled(self):
         self.assertEqual(normalize_screen_status("Cancelled Location"), (ScreenStatus.CANCELLED, True))
@@ -41,8 +62,11 @@ class BucketTests(unittest.TestCase):
             stop("c", "Archived").model_dump(mode="json"),
             stop("d", "Offline", install_type="Rep install").model_dump(mode="json"),
         ])
-        self.assertEqual(kpi.by_bucket, {"Completed": 1, "Upcoming": 1, "Offline": 1, "In Progress": 0,
-                                         "Cancelled": 0, "Archived": 1})
+        self.assertEqual(kpi.by_bucket, {"Completed": 1, "Upcoming": 1, "Needs More Work": 0, "Offline": 1,
+                                         "In Progress": 0, "Cancelled": 0, "Archived": 1})
+        routed = kpi_summary([stop("f", "Upcoming", route_plan_id="p1").model_dump(mode="json"),
+                              stop("g", "Completed", status_override="needs_more_work").model_dump(mode="json")])
+        self.assertEqual((routed.by_bucket["In Progress"], routed.by_bucket["Needs More Work"]), (1, 1))
         # Not Registered is a screen's status: its store reads In Progress.
         waiting = kpi_summary([stop("e", "Not Registered", "Completed").model_dump(mode="json")])
         self.assertEqual((waiting.by_bucket["In Progress"], waiting.screens_by_bucket["Not Registered"]), (1, 1))
@@ -393,6 +417,34 @@ class InstallerWorkTests(StoresApiTestCase):
         self.assertEqual(self.stores.get("p1", "c").installer_name, "Zed")
         self.assertEqual(service.report().installers[0].to_sync, 0)
         self.assertEqual(service.sync_names().stores_updated, 0)
+
+    def test_mapping_a_store_name_to_an_installer_remembers_it(self):
+        from dolphin_tracker.domain.errors import ValidationFailed
+        from dolphin_tracker.domain.lists import NameListKind
+        from dolphin_tracker.repositories.memory import InMemoryListRepository
+        from dolphin_tracker.services.lists import InstallerWorkService, ListService
+        lists = InMemoryListRepository()
+        ListService(lists).save_installer("Daniel George", phone="5550102000")
+        self.stores.update_fields("p1", "a", {"installer_name": "Danny", "install_type": "Technician"})
+        work = InstallerWorkService(lists, self.projects, self.stores)
+        self.assertEqual([item.name for item in work.report().unlisted], ["Danny"])
+        mapped = work.map_name("danny", "daniel george")
+        self.assertEqual((mapped.installer, mapped.stores_renamed), ("Daniel George", 1))
+        self.assertEqual(self.stores.get("p1", "a").installer_name, "Daniel George")
+        # A later import brings "Danny" back: it counts as Daniel George and Sync names maps it.
+        self.stores.update_fields("p1", "b", {"installer_name": "Danny", "install_type": "Technician"})
+        report = work.report()
+        self.assertEqual(report.unlisted, [])
+        self.assertEqual([(i.name, i.stores, i.to_sync) for i in report.installers], [("Daniel George", 2, 1)])
+        self.assertEqual(work.sync_names().stores_updated, 1)
+        self.assertEqual(self.stores.get("p1", "b").installer_name, "Daniel George")
+        # Editing the installer keeps the alias.
+        ListService(lists).save_installer("Daniel George", phone="5550109999")
+        self.assertEqual(lists.get_entry(NameListKind.INSTALLERS, "Daniel George").aliases, ["danny"])
+        with self.assertRaises(ValidationFailed):
+            work.map_name("Danny", "Nobody")
+        with self.assertRaises(ValidationFailed):
+            work.map_name("Daniel George", "Daniel George")
 
     def test_renaming_an_installer_keeps_the_id_and_carries_the_records(self):
         from dolphin_tracker.domain.errors import ValidationFailed

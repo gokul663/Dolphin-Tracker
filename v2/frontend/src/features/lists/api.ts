@@ -61,6 +61,20 @@ export function useSyncInstallers() {
   });
 }
 
+/** Map a name on store records to an installer ("Danny" → "Daniel George"); stores and active plans follow. */
+export function useMapInstaller() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, to }: { name: string; to: string }) => listsApi.mapInstaller(name, to),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.names("installers") }),
+        client.invalidateQueries({ queryKey: keys.projects }),
+        client.invalidateQueries({ queryKey: keys.routePlans, exact: false }),
+      ]),
+  });
+}
+
 /** Visit categories → subcategories (the offline portal's nine by default). */
 export function useCategories() {
   return useQuery({ queryKey: keys.categories, queryFn: listsApi.categories, staleTime: 5 * 60_000 });

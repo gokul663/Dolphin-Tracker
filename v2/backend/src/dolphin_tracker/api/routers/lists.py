@@ -5,10 +5,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response
 
 from dolphin_tracker.api.deps import get_installer_work_service, get_list_service
-from dolphin_tracker.api.schemas import CategoriesUpdate, InstallerSave, NameCreate
+from dolphin_tracker.api.schemas import CategoriesUpdate, InstallerMap, InstallerSave, NameCreate
 from dolphin_tracker.domain.lists import Category, NameEntry, NameListKind, clean_name
 from dolphin_tracker.domain.models import Page
 from dolphin_tracker.services.lists import (
+    InstallerMapped,
     InstallerSaved,
     InstallerSyncResult,
     InstallerWorkReport,
@@ -45,6 +46,13 @@ def installer_work(service: WorkDep) -> InstallerWorkReport:
 def sync_installer_names(service: WorkDep) -> InstallerSyncResult:
     """Bring stores whose technician matches an installer (whatever the case) to the Installers list's spelling."""
     return service.sync_names()
+
+
+@router.post("/installers/map", response_model=InstallerMapped)
+def map_installer_name(body: InstallerMap, service: WorkDep) -> InstallerMapped:
+    """Map a name found on store records to an installer ("Danny" → "Daniel George"): the stores and active route
+    plans take the installer's name, and the name is kept as their alias (Sync names maps it again later)."""
+    return service.map_name(body.name, body.to)
 
 
 @router.get("/{kind}", response_model=Page[NameEntry])

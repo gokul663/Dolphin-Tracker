@@ -25,7 +25,7 @@ import { addressLine, fulfillment, hardwareCost, money } from "@/features/stores
 import { STORE_PAGE_SIZES } from "@/features/stores/api";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Project, Stop } from "@/lib/api/types";
-import { STATUS_META, storeStatusLabel } from "@/lib/status";
+import { STATUS_META, storeStanding, storeStatusLabel } from "@/lib/status";
 import { DEVICE_TONE } from "@/features/device/DeviceBits";
 import { InstallerName } from "@/features/installers/InstallerName";
 import { tagChip } from "@/features/stores/tagTone";
@@ -365,18 +365,23 @@ export function StoresTable(props: Props) {
         id: "status",
         header: "Status",
         size: 112,
-        cell: (info) => (
-          <FilterCell facet="status" value={info.row.original.status} label="status" onFilter={onFilter}>
-          <span
-            aria-label={`Status of ${info.row.original.external_id || info.row.original.display_id}`}
-            title={storeStatusLabel(info.row.original.status)}
-            // One width for every status, so the column lines up; long labels are cut with an ellipsis.
-            className={cn("inline-block w-[92px] truncate rounded border px-1.5 py-0.5 text-center text-xs font-medium", STATUS_META[info.row.original.status].chip)}
-          >
-            {storeStatusLabel(info.row.original.status)}
-          </span>
-          </FilterCell>
-        ),
+        // The screens' status, or the store's own where that says more (Needs More Work, In Progress on a route).
+        cell: (info) => {
+          const stop = info.row.original;
+          const standing = storeStanding(stop);
+          return (
+            <FilterCell facet={standing.own ? "bucket" : "status"} value={standing.own ? stop.store_status : stop.status} label="status" onFilter={onFilter}>
+            <span
+              aria-label={`Status of ${stop.external_id || stop.display_id}`}
+              title={standing.own ? `${standing.label} · screens: ${storeStatusLabel(stop.status)}` : standing.label}
+              // One width for every status, so the column lines up; long labels are cut with an ellipsis.
+              className={cn("inline-block w-[92px] truncate rounded border px-1.5 py-0.5 text-center text-xs font-medium", standing.chip)}
+            >
+              {standing.label}
+            </span>
+            </FilterCell>
+          );
+        },
       }),
       // The project manager's tag (Settings → Store tags), apart from the status.
       helper.accessor((stop) => stop.tag, {

@@ -6,6 +6,8 @@ from dolphin_tracker.domain.cms_log import comment_log, visit_log
 from dolphin_tracker.domain.errors import NotFoundError, ValidationFailed
 from dolphin_tracker.domain.lists import REPLACED_WITH_SUBCATEGORIES, NameListKind
 from dolphin_tracker.domain.models import Page, Project, Stop, now_iso
+from dolphin_tracker.domain.status_history import StatusCause
+from dolphin_tracker.domain.statuses import StatusOverride
 from dolphin_tracker.domain.visits import StoreComment, StoreCommentInput, Visit, VisitInput, store_outcome
 from dolphin_tracker.repositories.projects import ProjectRepository
 from dolphin_tracker.repositories.stores import StoreRepository
@@ -13,6 +15,7 @@ from dolphin_tracker.repositories.visits import VisitRepository
 from dolphin_tracker.services.cms_logs import CmsLogWriter
 from dolphin_tracker.services.lists import ListService
 from dolphin_tracker.services.route_plans import RoutePlanService
+from dolphin_tracker.services.stores import StoreService
 
 
 class VisitService:
@@ -24,7 +27,9 @@ class VisitService:
         lists: ListService,
         plans: RoutePlanService | None = None,
         cms_logs: CmsLogWriter | None = None,
+        store_service: StoreService | None = None,
     ) -> None:
+        self._store_service = store_service  # a screen logged Incomplete marks the store Needs More Work
         self._cms_logs = cms_logs
         self._visits = visits
         self._stores = stores
@@ -120,6 +125,11 @@ class VisitService:
                 outcome = store_outcome([screen.id for screen in stop.screens], logged, visit.route_plan_id)
                 if outcome:
                     self._plans.set_outcome(visit.route_plan_id, project_id, stop_uid, outcome)
+        needs_work = stop.status_override == StatusOverride.NEEDS_MORE_WORK
+        if visit.outcome == "incomplete" and self._store_service and not needs_work:
+            # Someone has to find out what is wrong; an operator clears the mark when it is sorted.
+            self._store_service.set_status_override(project_id, stop_uid, StatusOverride.NEEDS_MORE_WORK,
+                                                    by=logged_by, cause=StatusCause.VISIT_INCOMPLETE)
         self._lists.remember(NameListKind.INSTALLERS, visit.installer)
         self._lists.remember(NameListKind.MANAGERS, visit.dolphin_manager)
         return visit

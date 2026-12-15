@@ -16,7 +16,7 @@ LOCAL_AWS := AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local AWS_DEFAULT_REG
 .PHONY: help setup backend-setup infra-setup frontend-setup ddb-moto \
         backend-dev backend-test backend-lint build-lambda \
         frontend-dev frontend-build frontend-test frontend-typecheck \
-        infra-test infra-synth infra-diff infra-deploy ddb-up ddb-down ddb-table gen-api deploy-dev diff-dev
+        infra-test infra-synth infra-diff infra-deploy ddb-backup ddb-up ddb-down ddb-table gen-api deploy-dev diff-dev
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -65,8 +65,12 @@ infra-synth: build-lambda ## Synthesize CloudFormation for ENV (default dev)
 infra-diff: build-lambda ## Diff against the deployed ENV
 	cd $(INFRA) && $(NODE_SETUP); source .venv/bin/activate && $(CDK) diff -c env=$(ENV)
 
-infra-deploy: build-lambda frontend-build ## Deploy all stacks for ENV
+infra-deploy: build-lambda frontend-build ## Back up ENV's table, then deploy all stacks for ENV
+	$(INFRA)/backup_table.sh $(ENV)
 	cd $(INFRA) && $(NODE_SETUP); source .venv/bin/activate && $(CDK) deploy --all -c env=$(ENV)
+
+ddb-backup: ## On-demand backup of ENV's table now (deploys do this first; keeps the newest 10)
+	$(INFRA)/backup_table.sh $(ENV)
 
 ddb-up: ## Start DynamoDB Local via docker or podman (persistent). Without either use `make ddb-moto`.
 	@[ -n "$(COMPOSE)" ] || { echo "Neither docker nor podman found. Install one, or run 'make ddb-moto' (no containers, in-memory)."; exit 1; }

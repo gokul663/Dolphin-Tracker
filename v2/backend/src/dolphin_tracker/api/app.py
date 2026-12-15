@@ -16,6 +16,7 @@ from dolphin_tracker.api.routers import (
     projects,
     route_plans,
     screen_sheet,
+    status_history,
     stores,
     technician,
     visit_search,
@@ -70,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(device_sync.router)
     api.include_router(screen_sheet.router)
     api.include_router(technician.router)
+    api.include_router(status_history.router)
     app.include_router(api)
 
     @app.exception_handler(NotFoundError)

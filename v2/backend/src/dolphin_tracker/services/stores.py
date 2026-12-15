@@ -28,8 +28,8 @@ from dolphin_tracker.domain.import_mapping import clean_mapping, dedupe_key_addr
 from dolphin_tracker.domain.lists import best_spellings, name_key
 from dolphin_tracker.domain.models import (
     FILTERABLE_TYPES,
-    PRESENCE_TYPES,
     PENDING_STATUSES,
+    PRESENCE_TYPES,
     PROGRESS_FIELDS,
     STATUS_PRECEDENCE,
     FieldDef,
@@ -55,11 +55,13 @@ from dolphin_tracker.domain.schema import (
     with_sheet_fields,
 )
 from dolphin_tracker.domain.search import matches, search_text
+from dolphin_tracker.domain.status_history import StatusCause
 from dolphin_tracker.domain.statuses import (
     BUCKET_OF,
     BUCKET_ORDER,
     INSTALLED_STATUSES,
     StatusBucket,
+    StatusOverride,
     dolphin_model_key,
     screen_size_label,
     store_bucket_of,
@@ -91,6 +93,7 @@ from dolphin_tracker.repositories.projects import ProjectRepository
 from dolphin_tracker.repositories.stores import StoreRepository, screens_write
 from dolphin_tracker.services.geocoding import Geocoder, resolve_address
 from dolphin_tracker.services.routing import sync_routing_slot
+from dolphin_tracker.services.status_history import NO_RECORDER, StatusRecorder
 
 FILTER_FIELDS = (
     "status", "bucket", "installer", "pa", "state", "city", "dma", "venue_type", "dd_code", "screen_size", "route",
@@ -453,7 +456,7 @@ def facet_values(stop: Stop, project: Project, name: str) -> list[str]:
         case "visit":
             return [VISIT_LABELS[stop_visit_state(stop)]]
         case "bucket":
-            return [store_bucket_of(stop.status).value]
+            return [stop.store_status.value]
         case "mount":
             return [NEEDS_MOUNT if needs_mount(stop) else NO_MOUNT_NEEDED]
         case "fulfilled":
@@ -578,10 +581,12 @@ class StoreService:
         stores: StoreRepository,
         projects: ProjectRepository | None = None,
         geocoder: Geocoder | None = None,
+        recorder: StatusRecorder = NO_RECORDER,
     ) -> None:
         self._stores = stores
         self._projects = projects
         self._geocoder = geocoder
+        self._recorder = recorder
 
     def _project(self, project_id: str) -> Project:
         assert self._projects is not None
@@ -1080,7 +1085,7 @@ class StoreService:
 
     def update_screens(
         self, project_id: str, stop_uid: str, screens: list[ScreenInput], *, updated_by: str = "",
-        stops: list[Stop] | None = None,
+        stops: list[Stop] | None = None, cause: StatusCause = StatusCause.SCREENS,
     ) -> Stop:
         """Replace a store's screen rows (full list, ≥ 1). Rows sent back with the id of one of this store's
         screens keep it; any other row gets a new server-minted id. The derived status follows. A DD code new to
@@ -1123,8 +1128,30 @@ class StoreService:
             # The person split the packed DD code entry: the store no longer needs that review.
             reasons = [str(r) for r in current.needs_attention if r != NeedsAttention.DD_CODE_REVIEW]
             changes = {**screens_write(rows, updated_by.strip()), "needs_attention": reasons}
-            return self._stores.update_fields(project_id, stop_uid, changes)
-        return self._stores.update_screens(project_id, stop_uid, rows, updated_by=updated_by.strip())
+            saved = self._stores.update_fields(project_id, stop_uid, changes)
+        else:
+            saved = self._stores.update_screens(project_id, stop_uid, rows, updated_by=updated_by.strip())
+        self._recorder.record(project_id, [(current, saved)], cause, by=updated_by.strip())
+        return saved
+
+    def set_status_override(
+        self, project_id: str, stop_uid: str, value: StatusOverride, *, by: str = "",
+        cause: StatusCause = StatusCause.MANUAL,
+    ) -> Stop:
+        """Mark the store Needs More Work by hand, or clear the mark (""), over what the screens and the route say
+        (`statuses.store_group`). Anyone who logs visits may, on a route or not. A screen logged Incomplete sets it
+        too (`cause`). Done is not set by hand: a store is done when its screens are."""
+        if value == StatusOverride.DONE:
+            raise ValidationFailed("A store is done when its screens are; only Needs More Work is set by hand")
+        current = self.get(project_id, stop_uid)
+        if current.status_override == value:
+            return current
+        saved = self._stores.update_fields(project_id, stop_uid, {
+            "status_override": value.value, "status_override_by": by if value else "",
+            "status_override_at": now_iso() if value else "", **({"updated_by": by} if by else {}),
+        })
+        self._recorder.record(project_id, [(current, saved)], cause, by=by)
+        return saved
 
     def set_external_id(self, project_id: str, stop_uid: str, external_id: str) -> Stop:
         """Enter the ExtID of a store that has none (added from the CMS data). Once set it is fixed, like any

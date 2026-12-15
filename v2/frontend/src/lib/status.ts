@@ -29,20 +29,21 @@ export const PROJECT_TYPE_LABELS: Record<string, string> = {
 };
 
 /** The groups the UI shows (backend `StatusBucket`): KPI bubbles, filter chips, map pins and cluster bubbles.
- *  Stored statuses keep all ten. Not Registered (the CMS has the device, it never registered), Cancelled (never
- *  registered a screen) and Archived (ran for a while, then archived) are groups of their own. In Progress is not shown for now: its statuses count as
- *  Upcoming (to bring it back, add it to BUCKETS and point them at it in BUCKET_OF, as in the backend). */
+ *  Stored statuses keep all ten. Needs More Work (someone has to find out what is wrong), Not Registered (the CMS
+ *  has the device, it never registered), Cancelled (never registered a screen) and Archived (ran for a while,
+ *  then archived) are groups of their own. A store's group is the backend's `store_status`: Needs More Work
+ *  before all, In Progress while on a route plan (`statuses.store_group`). */
 export type StatusBucket = components["schemas"]["StatusBucket"];
-export const BUCKETS: readonly StatusBucket[] = ["Completed", "Upcoming", "Offline", "Not Registered", "Cancelled", "Archived"];
+export const BUCKETS: readonly StatusBucket[] = ["Completed", "Upcoming", "Needs More Work", "Offline", "Not Registered", "Cancelled", "Archived"];
 /** The order of the map's tags. */
-export const MAP_BUCKETS: readonly StatusBucket[] = ["Upcoming", "Completed", "Offline", "Archived", "Cancelled", "Not Registered"];
+export const MAP_BUCKETS: readonly StatusBucket[] = ["Upcoming", "Needs More Work", "Completed", "Offline", "Archived", "Cancelled", "Not Registered"];
 
 export const BUCKET_OF: Record<ScreenStatus, StatusBucket> = {
   Upcoming: "Upcoming",
   "Invitation Email Sent": "Upcoming",
   Shipped: "Upcoming",
   Delivered: "Upcoming",
-  "Serviced - Needs More Work": "Upcoming",
+  "Serviced - Needs More Work": "Needs More Work",
   Completed: "Completed",
   Offline: "Offline",
   "Not Registered": "Not Registered",
@@ -55,6 +56,28 @@ export const bucketOf = (status: ScreenStatus): StatusBucket => BUCKET_OF[status
 /** Not Registered is a screen's status. A store is never "not registered": one whose least-progressed screen is
  *  reads In Progress, in the lists, the store filters and the map's Locations count (backend `STORE_BUCKET_OF`). */
 export const STORE_BUCKETS: readonly StatusBucket[] = BUCKETS.map((bucket) => (bucket === "Not Registered" ? "In Progress" : bucket));
+/** A store's group as the backend works it out (`statuses.store_group`), for showing a change before the server
+ *  answers: Needs More Work (by hand or on a screen) first, then Done by hand, then In Progress on a route until
+ *  every screen is Completed, else the screens' group. */
+export function storeGroup(status: ScreenStatus, routePlanId = "", override = ""): StatusBucket {
+  if (override === "needs_more_work" || status === "Serviced - Needs More Work") return "Needs More Work";
+  if (override === "done") return "Completed";
+  const group = storeBucketOf(status);
+  return routePlanId && !["Completed", "Archived", "Cancelled"].includes(group) ? "In Progress" : group;
+}
+
+/** How a store's status reads: its screens' status ("Delivered", "Completed") while the store's group is just
+ *  theirs, else the store's own group (Needs More Work, In Progress on a route, Done set by hand). */
+export function storeStanding(stop: { status: ScreenStatus; store_status: StatusBucket }): { label: string; chip: string; own: boolean } {
+  const own = stop.store_status !== storeBucketOf(stop.status);
+  return own
+    ? { label: storeGroupLabel(stop.store_status), chip: storeGroupChip(stop.store_status), own }
+    : { label: storeStatusLabel(stop.status), chip: STATUS_META[stop.status]?.chip ?? storeGroupChip(stop.store_status), own };
+}
+
+/** A store's own group as the backend sends it (`store_status`), as a label and a chip. */
+export const storeGroupLabel = (group: StatusBucket): string => BUCKET_LABEL[group] ?? group;
+export const storeGroupChip = (group: StatusBucket): string => BUCKET_META[group]?.chip ?? BUCKET_META.Upcoming.chip;
 export const storeBucketOf = (status: ScreenStatus): StatusBucket => (status === "Not Registered" ? "In Progress" : bucketOf(status));
 export const storeStatusLabel = (status: ScreenStatus): string => (status === "Not Registered" ? "In Progress" : STATUS_META[status].label);
 
@@ -64,6 +87,7 @@ export const storeStatusLabel = (status: ScreenStatus): string => (status === "N
 export const BUCKET_LABEL: Record<StatusBucket, string> = {
   Completed: "Online",
   Upcoming: "Upcoming",
+  "Needs More Work": "Needs More Work",
   "In Progress": "In Progress",
   Offline: "Offline",
   "Not Registered": "Not Registered",
@@ -79,13 +103,19 @@ export const BUCKET_META: Record<StatusBucket, { color: string; light: string; d
   Upcoming: {
     color: "#eab308", light: "#fef08a", dark: "#a16207",
     chip: "bg-yellow-50 text-yellow-800 border-yellow-300",
-    members: "Upcoming, Invitation Email Sent, Shipped, Delivered, Serviced - Needs More Work",
+    members: "Upcoming, Invitation Email Sent, Shipped, Delivered",
+  },
+  // Visited but not finished: someone has to find out what is wrong. Comes before every other status.
+  "Needs More Work": {
+    color: "#c026d3", light: "#f0abfc", dark: "#701a75",
+    chip: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200",
+    members: "Needs More Work: set by hand, left Incomplete when a route closed, or a screen Serviced - Needs More Work",
   },
   // Stores only, in Not Registered's colour: the store's side of the same thing.
   "In Progress": {
     color: "#7c3aed", light: "#c4b5fd", dark: "#4c1d95",
     chip: "bg-violet-50 text-violet-700 border-violet-200",
-    members: "In Progress: a screen is in the CMS data but has not registered yet",
+    members: "In Progress: on an active route plan, or a screen is in the CMS data but has not registered yet",
   },
   Offline: {
     color: "#dc2626", light: "#fca5a5", dark: "#7f1d1d",

@@ -15,7 +15,7 @@ import { US_STATE_NAMES } from "@/features/routes/routeModel";
 import { keys } from "@/lib/api/keys";
 import { storeSearchApi, type PoolFilters } from "@/lib/api/resources";
 import type { FacetValue, PoolStore, StopStatus } from "@/lib/api/types";
-import { BUCKET_LABEL, STATUS_META, STORE_BUCKETS, storeStatusLabel, type StatusBucket } from "@/lib/status";
+import { BUCKET_LABEL, STATUS_META, STORE_BUCKETS, storeGroupChip, storeGroupLabel, storeStatusLabel, type StatusBucket } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 const TABLE_ROWS = 300;
@@ -201,9 +201,15 @@ export function StorePicker({ selected, onChange, planId }: Props) {
                       {store.pa && <div className="text-[11px] text-slate-400">{store.pa}</div>}
                     </td>
                     <td className="p-2">
-                      <span className={cn("whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px]", STATUS_META[store.status as StopStatus]?.chip)}>
-                        {store.status in STATUS_META ? storeStatusLabel(store.status as StopStatus) : store.status}
-                      </span>
+                      {store.store_status ? (
+                        <span className={cn("whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px]", storeGroupChip(store.store_status as StatusBucket))}>
+                          {storeGroupLabel(store.store_status as StatusBucket)}
+                        </span>
+                      ) : (
+                        <span className={cn("whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px]", STATUS_META[store.status as StopStatus]?.chip)}>
+                          {store.status in STATUS_META ? storeStatusLabel(store.status as StopStatus) : store.status}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );

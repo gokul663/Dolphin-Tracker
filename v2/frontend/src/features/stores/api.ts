@@ -14,6 +14,7 @@ import {
   type StorePage,
 } from "@/lib/api/types";
 import { patchPin, patchStopInPage, patchStopInRoutes } from "@/features/stores/cache";
+import { storeGroup } from "@/lib/status";
 
 export const STORE_PAGE_SIZES = [15, 20, 30, 50] as const;
 export const DEFAULT_STORE_PAGE_SIZE = 20;
@@ -157,6 +158,17 @@ type Snapshot = {
 };
 
 /** Patch one stop in every cached view (lists, pins, detail, routes bundle) and return what to roll back to. */
+/** The store as the caches have it now (its own query, else a page of the list). */
+function cachedStop(client: Client, projectId: string, uid: string): Stop | undefined {
+  const detail = client.getQueryData<Stop>(keys.store(projectId, uid));
+  if (detail) return detail;
+  for (const [, page] of client.getQueriesData<StorePage>({ queryKey: [...keys.stores(projectId), "list"] })) {
+    const found = page?.items.find((stop) => stop.uid === uid);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 async function applyOptimistic(client: Client, projectId: string, uid: string, patch: Partial<Stop>): Promise<Snapshot> {
   await Promise.all([
     client.cancelQueries({ queryKey: keys.stores(projectId) }),
@@ -263,7 +275,10 @@ export function useUpdateScreens(projectId: string) {
     onMutate: ({ uid, screens }) => {
       const status = deriveStatus(screens.map((screen) => screen.status ?? "Upcoming"));
       const rows = screens.map((screen, index) => ({ id: screen.id ?? `pending-${index}`, ...screen })) as Stop["screens"];
-      return applyOptimistic(client, projectId, uid, { screens: rows, status });
+      // The store's own status follows too: its route and any status set by hand still count.
+      const now = cachedStop(client, projectId, uid);
+      const store_status = storeGroup(status, now?.route_plan_id ?? "", now?.status_override ?? "");
+      return applyOptimistic(client, projectId, uid, { screens: rows, status, store_status });
     },
     onError: (_error, { uid }, snapshot) => rollback(client, projectId, uid, snapshot),
     onSuccess: (stop) => store(stop),

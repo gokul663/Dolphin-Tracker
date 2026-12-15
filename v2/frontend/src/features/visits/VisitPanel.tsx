@@ -23,7 +23,8 @@ import { INSTALLED_STATUSES } from "@/features/stores/details";
 import { ImagePreviews, ScreenPictures } from "@/features/stores/Pictures";
 import { urlTokens } from "@/lib/validation/storeFields";
 import { computedMounts, computedMountsUsed, computedMountsUsedByPiece } from "@/features/stores/StoreSummary";
-import { useCreateStoreComment, useCreateVisit, useStoreComments, useVenue, useVisits } from "@/features/visits/api";
+import { useCreateStoreComment, useCreateVisit, useSetStatusOverride, useStoreComments, useVenue, useVisits } from "@/features/visits/api";
+import { StoreStatusHistory } from "@/features/visits/StatusHistory";
 import {
   canEditStoreDetails,
   LOCKED_GROUPS,
@@ -44,7 +45,7 @@ import {
 import { keys } from "@/lib/api/keys";
 import { projectsApi } from "@/lib/api/resources";
 import { STOP_STATUSES, type Me, type NetworkType, type Project, type ScreenStatus, type Stop, type StoreComment, type StoreFieldSpec, type Visit } from "@/lib/api/types";
-import { bucketOf, STATUS_META } from "@/lib/status";
+import { bucketOf, STATUS_META, storeGroupLabel, storeStanding } from "@/lib/status";
 import { cn, SURFACE } from "@/lib/utils";
 import { VISIT_TONE, type VisitToneName } from "@/features/visits/visitTone";
 
@@ -431,7 +432,7 @@ function StoreVisit({ stop, project, planId, installer, visitDate, plan }: { sto
   const [adding, setAdding] = useState<ScreenRow | null>(null); // a screen not saved yet
   const [addedId, setAddedId] = useState<string | null>(null); // …or saved, while its log is still open
   const [removing, setRemoving] = useState<ScreenRow | null>(null);
-  const [side, setSide] = useState<"details" | "logs">("details");
+  const [side, setSide] = useState<"details" | "logs" | "status">("details");
   const saved = toRows(stop);
   const rows = [...saved.filter((row) => row.id !== addedId), ...(adding ? [adding] : [])];
   const outcomes = plan ? screenOutcomes(visits, planId) : screenOutcomesOn(visits, who.visit_date);
@@ -607,7 +608,7 @@ function StoreVisit({ stop, project, planId, installer, visitDate, plan }: { sto
                 the store window's (its Other details / Logs pill). */}
             <div className="shrink-0 lg:px-1 lg:pt-1">
               <div role="tablist" aria-label="Store side" className="inline-flex rounded-xl bg-white/60 p-1 text-sm font-medium shadow-sm ring-1 ring-slate-900/5">
-                {(["details", "logs"] as const).map((view) => (
+                {(["details", "logs", "status"] as const).map((view) => (
                   <button
                     key={view}
                     id={`side-tab-${view}`}
@@ -618,7 +619,7 @@ function StoreVisit({ stop, project, planId, installer, visitDate, plan }: { sto
                     onClick={() => setSide(view)}
                     className={cn("flex h-8 items-center gap-1.5 rounded-lg px-4 transition-colors motion-reduce:transition-none", side === view ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-900/5" : "text-slate-600 hover:text-slate-900")}
                   >
-                    {view === "details" ? "Details" : "Logs"}
+                    {SIDE_LABEL[view]}
                     {view === "logs" && (
                       <span className="rounded-full bg-slate-200/80 px-1.5 text-[11px] font-semibold tabular-nums text-slate-700">
                         {history.isPending ? "…" : `${entryCount}${moreEntries ? "+" : ""}`}
@@ -642,6 +643,9 @@ function StoreVisit({ stop, project, planId, installer, visitDate, plan }: { sto
               <div id="side-panel-logs" role="tabpanel" aria-labelledby="side-tab-logs" hidden={side !== "logs"} className={cn(SURFACE, "p-4")}>
                 <LogEntries projectId={project.id} stop={stop} />
               </div>
+              <div id="side-panel-status" role="tabpanel" aria-labelledby="side-tab-status" hidden={side !== "status"} className={cn(SURFACE, "p-4")}>
+                {side === "status" && <StoreStatusHistory projectId={project.id} uid={stop.uid} />}
+              </div>
             </div>
           </aside>
         </div>
@@ -653,12 +657,53 @@ function StoreVisit({ stop, project, planId, installer, visitDate, plan }: { sto
   );
 }
 
+const SIDE_LABEL = { details: "Details", logs: "Logs", status: "Status" } as const;
 const STATE_TONE: Record<StopState, string> = { ...OUTCOME_TONE, route: "border-sky-300 bg-sky-50 text-sky-800" };
 const CHIP = "inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs";
 
 /** The store's name with where it stands (from a plan: the stop's state there; the store's status; how many
  *  screens are logged), and on the right, from a plan, the stop's plan actions the day card offers, for whoever may
  *  use them. */
+/** What a store status set by hand reads as in the picker; "" = none (the screens and the route decide). */
+/** The store's status chip and, for those who log visits, the Needs work toggle: on (coloured) marks the store Needs
+ *  More Work over what its screens say; click again to clear it. A screen logged Incomplete turns it on by itself. */
+function StoreStatusControl({ stop, project }: { stop: Stop; project: Project }) {
+  const canLog = useCan("visits.log");
+  const set = useSetStatusOverride(project.id, stop.uid);
+  const standing = storeStanding(stop);
+  const chip = (
+    <span className={cn(CHIP, "font-medium", standing.chip)} aria-label="Store status" title={standing.own ? `Screens: ${STATUS_META[stop.status]?.label ?? stop.status}` : undefined}>
+      {standing.label}
+    </span>
+  );
+  if (!canLog) return chip;
+  const on = stop.status_override === "needs_more_work";
+  const by = on ? [stop.status_override_by, stop.status_override_at?.slice(0, 10)].filter(Boolean).join(", ") : "";
+  const toggle = () =>
+    set.mutate(on ? "" : "needs_more_work", {
+      onSuccess: (saved) => toast.success(on ? `Needs work cleared · ${storeGroupLabel(saved.store_status)}` : "Marked Needs More Work"),
+      onError: (error) => toast.error(error instanceof Error ? error.message : "Could not set the store status"),
+    });
+  return (
+    <span className="inline-flex items-center gap-1">
+      {chip}
+      <button
+        type="button"
+        aria-pressed={on}
+        disabled={set.isPending}
+        onClick={toggle}
+        title={on ? `Marked${by ? ` by ${by}` : ""} · click to clear` : "Mark the store Needs More Work"}
+        className={cn(
+          "h-7 rounded-md border px-2.5 text-xs font-medium transition-colors motion-reduce:transition-none disabled:opacity-60",
+          on ? "border-fuchsia-600 bg-fuchsia-600 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
+        )}
+      >
+        Needs work
+      </button>
+    </span>
+  );
+}
+
 function StoreHeader({ stop, project, plan, logged, screens, visitDate }: { stop: Stop; project: Project; plan?: PlanVisit; logged: number; screens: number; visitDate: string }) {
   const canArrange = useCan("routes.arrange");
   const canManage = useCan("routes.manage");
@@ -693,9 +738,7 @@ function StoreHeader({ stop, project, plan, logged, screens, visitDate }: { stop
               {state === "done" && <Check className="size-3" />} {actions?.removed ? "Removed from its day" : STOP_STATE_LABEL[state]}
             </span>
           )}
-          <span className={cn(CHIP, STATUS_META[stop.status]?.chip)} aria-label="Store status">
-            {STATUS_META[stop.status]?.label ?? stop.status}
-          </span>
+          <StoreStatusControl stop={stop} project={project} />
           {actions?.pinned && state !== "done" && (
             <span className={cn(CHIP, "border-slate-300 bg-slate-50 pr-1 text-slate-700")} title="Put on this day by hand: recalculations leave it here">
               <Pin className="size-3" /> Kept on this day
@@ -937,7 +980,7 @@ function ScreenLog({
               type="button"
               role="radio"
               aria-checked={log.outcome === option}
-              onClick={() => patch({ outcome: option })}
+              onClick={() => patch({ outcome: log.outcome === option ? "" : option })} // again: no outcome
               className={cn(
                 "h-10 px-4 text-sm font-medium",
                 option === "incomplete" && "border-l",

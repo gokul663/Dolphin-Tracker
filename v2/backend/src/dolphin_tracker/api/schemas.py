@@ -485,6 +485,13 @@ class InstallerSave(ApiModel):
     new_name: str = Field(default="", max_length=200)
 
 
+class InstallerMap(ApiModel):
+    """Map `name` (on store records, not an installer) to the installer `to`."""
+
+    name: str = Field(min_length=1, max_length=200)
+    to: str = Field(min_length=1, max_length=200)
+
+
 class ScreenSheetUpload(ApiModel):
     """A screen cost sheet (.csv or .xlsx) sent whole, base64; `apply` writes what the preview showed."""
 

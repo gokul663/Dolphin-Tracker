@@ -76,6 +76,9 @@ export type Role = Schemas["Role"];
 export type VisitInput = Schemas["VisitInput"];
 /** A comment on the store as a whole, kept as a log entry of its own (no screen). */
 export type StoreComment = Schemas["StoreComment"];
+export type StatusOverride = Schemas["StatusOverride"];
+export type StatusChangeView = Schemas["StatusChangeView"];
+export type StatusSummary = Schemas["StatusSummary"];
 export type StoreCommentInput = Schemas["StoreCommentInput"];
 export type StartLocation = Schemas["StartLocation"];
 export type PlanInstaller = Schemas["PlanInstaller-Output"];
@@ -88,6 +91,7 @@ export type RoutePlanCreate = Schemas["RoutePlanCreate"];
 export type RoutePlanUpdate = Schemas["RoutePlanUpdate"];
 export type PlanStoresAdd = Schemas["PlanStoresAdd"];
 export type NextDay = Schemas["NextDay"];
+export type StartToday = Schemas["StartToday"];
 export type Replan = Schemas["Replan"];
 export type DayLock = Schemas["DayLock"];
 export type DayLockSet = Schemas["DayLockSet"];
@@ -160,10 +164,14 @@ export const PENDING_STATUSES: ReadonlySet<ScreenStatus> = new Set([
 
 export const isPending = (status: ScreenStatus) => PENDING_STATUSES.has(status);
 
-/** The least-progressed status among `statuses` (how a store's status derives from its screens). */
+/** How a store's status derives from its screens (backend `STATUS_PRECEDENCE`): Needs More Work first (it
+ *  supersedes every other), then the least progressed. */
+const DERIVE_ORDER: readonly ScreenStatus[] = ["Serviced - Needs More Work", ...STOP_STATUSES.filter((status) => status !== "Serviced - Needs More Work")];
+
+/** The store's status from its screens' (`DERIVE_ORDER`). */
 export function deriveStatus(statuses: Iterable<ScreenStatus>): ScreenStatus {
   const present = new Set(statuses);
-  return STOP_STATUSES.find((status) => present.has(status)) ?? "Upcoming";
+  return DERIVE_ORDER.find((status) => present.has(status)) ?? "Upcoming";
 }
 
 /** Body of a 422 raised by a service rule (`ValidationFailed`): message plus optional structured parts. */

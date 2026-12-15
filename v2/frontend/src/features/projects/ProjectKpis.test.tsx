@@ -9,11 +9,12 @@ const bubble = (name: string) => {
 };
 
 describe("ProjectKpis", () => {
-  it("totals first (committed, completed, upcoming, needs review, need attention), then the screens by status", () => {
+  it("totals first (committed, completed, upcoming, needs more work, needs review, need attention), then the screens by status", () => {
     render(<ProjectKpis kpi={makeKpi()} />);
     const labels = (group: string) => [...screen.getByRole("group", { name: group }).children].map((element) => element.getAttribute("aria-label"));
     expect(labels("Totals")).toEqual([
-      "Committed screens and TVs", "Completed screens", "Upcoming screens", "0 screens need review", "0 stores need attention",
+      "Committed screens and TVs", "Completed screens", "Upcoming screens", "Needs More Work screens", "0 screens need review",
+      "0 stores need attention",
     ]);
     expect(labels("Screens by status")).toEqual([
       "Online screens", "Offline screens", "Not Registered screens", "Cancelled screens", "Archived screens", "Partly visited stores",

@@ -1,6 +1,6 @@
 """Lambda entry point for async jobs, invoked by the API with InvocationType=Event.
 
-Event shape: {"job_id": "...", "job_type": "import_parse" | "routing_build", ...job-specific fields}
+Event shape: {"job_id": "...", "job_type": "import_parse" | "routing_build" | "plan_preview" | "plan_create", ...}
 Locally (DT_WORKER_MODE=inline) the API calls `dispatch` on a thread with the same event.
 """
 from __future__ import annotations
@@ -33,6 +33,26 @@ class WorkerDeps:
     stores: StoreRepository
     files: FileStore
     geocoder_factory: Callable[[], Any]  # a fresh geocoder per job; closed when the job ends
+    plans_factory: Callable[[], Any] | None = None  # the RoutePlanService for plan jobs (built from AWS when None)
+
+
+def _plan_service() -> Any:
+    """The RoutePlanService the API builds, on the worker: Google driving times and the status history."""
+    from dolphin_tracker.repositories.lists import DynamoListRepository
+    from dolphin_tracker.repositories.route_plans import DynamoRoutePlanRepository
+    from dolphin_tracker.repositories.status_history import DynamoStatusHistoryRepository
+    from dolphin_tracker.services.drive_times import GoogleDriveTimes
+    from dolphin_tracker.services.lists import ListService
+    from dolphin_tracker.services.route_plans import RoutePlanService
+    from dolphin_tracker.services.status_history import StatusRecorder
+
+    settings = get_settings()
+    table = get_table(settings)
+    return RoutePlanService(
+        DynamoRoutePlanRepository(table), DynamoStoreRepository(table), DynamoProjectRepository(table),
+        ListService(DynamoListRepository(table)), GoogleDriveTimes(resolve_google_server_key(settings)),
+        StatusRecorder(DynamoStatusHistoryRepository(table)),
+    )
 
 
 @lru_cache
@@ -62,9 +82,17 @@ def _run_routing(event: dict[str, Any], deps: WorkerDeps) -> None:
     RoutingService(deps.projects, deps.stores, deps.jobs).run_build(event["job_id"])
 
 
+def _run_plan(event: dict[str, Any], deps: WorkerDeps) -> None:
+    from dolphin_tracker.services.plan_jobs import PlanJobService
+
+    PlanJobService(deps.jobs, deps.files).run(event["job_id"], (deps.plans_factory or _plan_service)())
+
+
 RUNNERS: dict[JobType, Callable[[dict[str, Any], WorkerDeps], None]] = {
     JobType.IMPORT_PARSE: _run_import,
     JobType.ROUTING_BUILD: _run_routing,
+    JobType.PLAN_PREVIEW: _run_plan,
+    JobType.PLAN_CREATE: _run_plan,
 }
 
 
@@ -82,13 +110,18 @@ def sync_all_devices() -> dict[str, Any]:
     """The daily schedule (EventBridge, 12:00 UTC): sync every project that has a device PA chosen."""
     from dolphin_tracker.repositories.device_data import make_device_data
     from dolphin_tracker.repositories.device_review import DynamoDeviceReviewRepository
+    from dolphin_tracker.repositories.status_history import DynamoStatusHistoryRepository
     from dolphin_tracker.services.device_sync import DeviceSyncService
+    from dolphin_tracker.services.status_history import StatusRecorder
+    from dolphin_tracker.services.stores import StoreService
 
     settings = get_settings()
     deps = default_deps()
     table = get_table(settings)
+    recorder = StatusRecorder(DynamoStatusHistoryRepository(table))
     service = DeviceSyncService(
-        deps.projects, deps.stores, DynamoDeviceReviewRepository(table), make_device_data(settings)
+        deps.projects, deps.stores, DynamoDeviceReviewRepository(table), make_device_data(settings),
+        StoreService(deps.stores, deps.projects, recorder=recorder), recorder=recorder,
     )
     result = service.sync_all()
     logger.info("Device sync finished", extra=result)

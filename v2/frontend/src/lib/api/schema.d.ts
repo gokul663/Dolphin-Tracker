@@ -877,6 +877,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lists/installers/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Map Installer Name
+         * @description Map a name found on store records to an installer ("Danny" → "Daniel George"): the stores and active route
+         *     plans take the installer's name, and the name is kept as their alias (Sync names maps it again later).
+         */
+        post: operations["map_installer_name_api_lists_installers_map_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/lists/{kind}": {
         parameters: {
             query?: never;
@@ -1119,6 +1140,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/route-plans/preview/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Preview Job */
+        post: operations["start_preview_job_api_route_plans_preview_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/route-plans/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Create Job */
+        post: operations["start_create_job_api_route_plans_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/route-plans/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Plan Job */
+        get: operations["get_plan_job_api_route_plans_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/route-plans/{plan_id}": {
         parameters: {
             query?: never;
@@ -1280,6 +1352,26 @@ export interface paths {
         put?: never;
         /** Next Day */
         post: operations["next_day_api_route_plans__plan_id__next_day_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/route-plans/{plan_id}/start-today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Today
+         * @description Run the plan from today: the current day moves to the date, or a new day starts on it.
+         */
+        post: operations["start_today_api_route_plans__plan_id__start_today_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1667,6 +1759,86 @@ export interface paths {
          * @description Their additional phone and shipping address; nothing else of the entry.
          */
         put: operations["update_my_profile_api_my_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/stores/{stop_uid}/status-override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Status Override
+         * @description Set the store's status by hand (anyone who logs visits, on a route or not); recorded in its history.
+         */
+        put: operations["set_status_override_api_projects__project_id__stores__stop_uid__status_override_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/stores/{stop_uid}/status-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Store Status History
+         * @description One store's status changes, newest first, each with the route plan the store was on then.
+         */
+        get: operations["store_status_history_api_projects__project_id__stores__stop_uid__status_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/status-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status History
+         * @description Every store status change in a period, newest first; optionally one project's, or to one status.
+         */
+        get: operations["status_history_api_status_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/status-history/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status Summary
+         * @description Counts of the period's changes by the status they went to (e.g. how many stores went to Needs More Work).
+         */
+        get: operations["status_summary_api_status_history_summary_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2398,6 +2570,36 @@ export interface components {
             name: string;
         };
         /**
+         * InstallerMap
+         * @description Map `name` (on store records, not an installer) to the installer `to`.
+         */
+        InstallerMap: {
+            /** Name */
+            name: string;
+            /** To */
+            to: string;
+        };
+        /**
+         * InstallerMapped
+         * @description A name on store records mapped to an installer: the records changed, and the name is kept as their alias.
+         */
+        InstallerMapped: {
+            /** Installer */
+            installer: string;
+            /** Alias */
+            alias: string;
+            /**
+             * Stores Renamed
+             * @default 0
+             */
+            stores_renamed: number;
+            /**
+             * Plans Renamed
+             * @default 0
+             */
+            plans_renamed: number;
+        };
+        /**
          * InstallerProgress
          * @description One technician's screens: done = Completed, upcoming = Upcoming or In Progress.
          */
@@ -2509,6 +2711,8 @@ export interface components {
              * @default
              */
             shipping_address: string;
+            /** Aliases */
+            aliases: string[];
             /**
              * Stores Renamed
              * @default 0
@@ -2620,7 +2824,7 @@ export interface components {
          * JobType
          * @enum {string}
          */
-        JobType: "import_parse" | "routing_build";
+        JobType: "import_parse" | "routing_build" | "plan_preview" | "plan_create";
         /**
          * JobView
          * @description A job as the API returns it: plus a short-lived URL for the result once it has succeeded.
@@ -2928,6 +3132,8 @@ export interface components {
              * @default
              */
             shipping_address: string;
+            /** Aliases */
+            aliases: string[];
         };
         /**
          * NameListKind
@@ -3056,6 +3262,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[StatusChangeView] */
+        Page_StatusChangeView_: {
+            /** Items */
+            items: components["schemas"]["StatusChangeView"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** Page[StoreComment] */
         Page_StoreComment_: {
             /** Items */
@@ -3074,7 +3287,7 @@ export interface components {
          * Permission
          * @enum {string}
          */
-        Permission: "projects.view" | "projects.edit" | "stores.delete" | "stores.tag" | "installers.manage" | "routes.view" | "routes.manage" | "routes.arrange" | "visits.log" | "routes.own";
+        Permission: "projects.view" | "projects.edit" | "stores.delete" | "stores.tag" | "installers.manage" | "routes.view" | "routes.manage" | "routes.arrange" | "visits.log" | "routes.own" | "reports.view";
         /**
          * PickedPlace
          * @description A place the person picked from a Google search: the store is saved at its pin, without geocoding again.
@@ -3272,6 +3485,26 @@ export interface components {
             max_day_hours: number | null;
             /** Start Date */
             start_date: string | null;
+        };
+        /**
+         * PlanJobView
+         * @description A plan job as the client polls it. Once `status` is succeeded, `result_status` and `result` are what
+         *     `POST /route-plans/preview` or `POST /route-plans` would have answered (200/201 with the body, or an error).
+         */
+        PlanJobView: {
+            /** Id */
+            id: string;
+            type: components["schemas"]["JobType"];
+            status: components["schemas"]["JobStatus"];
+            /**
+             * Message
+             * @default
+             */
+            message?: string;
+            /** Result Status */
+            result_status?: number | null;
+            /** Result */
+            result?: unknown;
         };
         /** PlanPreview */
         PlanPreview: {
@@ -3483,6 +3716,11 @@ export interface components {
              * @default
              */
             status: string;
+            /**
+             * Store Status
+             * @default
+             */
+            store_status: string;
             /**
              * Screen Count
              * @default 0
@@ -4609,6 +4847,23 @@ export interface components {
             /** Lng */
             lng: number;
         };
+        /**
+         * StartToday
+         * @description Run the plan from `date` (the person's today): the plan started late, or starts early. The current day takes
+         *     the date when nothing is logged on it yet, else a new day starts on it. `recalculate` also lays the open stops
+         *     out again from the current day's starts (locked days and pinned stores stay).
+         */
+        StartToday: {
+            /** Date */
+            date: string;
+            /**
+             * Recalculate
+             * @default false
+             */
+            recalculate?: boolean;
+            /** Version */
+            version?: number | null;
+        };
         /** StateCount */
         StateCount: {
             /** State */
@@ -4618,14 +4873,100 @@ export interface components {
         };
         /**
          * StatusBucket
-         * @description The groups the UI shows (KPI bubbles, filter chips, map colours). Stored statuses keep all nine.
+         * @description The groups the UI shows (KPI bubbles, filter chips, map colours). Stored statuses keep all ten.
          *
          *     Not Registered is a screen's group only. A store is never "not registered": one whose least-progressed screen
-         *     is Not Registered reads In Progress (STORE_BUCKET_OF), a group only stores have. The in-between work statuses
-         *     (Invitation Email Sent, Shipped, Delivered, Serviced - Needs More Work) still count as Upcoming.
+         *     is Not Registered reads In Progress (STORE_BUCKET_OF), as does a store on an active route plan (`store_group`).
+         *     The in-between work statuses (Invitation Email Sent, Shipped, Delivered) still count as Upcoming. Needs More
+         *     Work is its own group, and a store's comes before every other (`store_group`).
          * @enum {string}
          */
-        StatusBucket: "Completed" | "Upcoming" | "In Progress" | "Offline" | "Not Registered" | "Cancelled" | "Archived";
+        StatusBucket: "Completed" | "Upcoming" | "Needs More Work" | "In Progress" | "Offline" | "Not Registered" | "Cancelled" | "Archived";
+        /**
+         * StatusCause
+         * @enum {string}
+         */
+        StatusCause: "manual" | "visit_incomplete" | "route_added" | "route_removed" | "route_closed" | "screens" | "device_sync" | "import" | "backfill";
+        /**
+         * StatusChangeView
+         * @description A record as read, with the names of its project and route plan.
+         */
+        StatusChangeView: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Stop Uid */
+            stop_uid: string;
+            /**
+             * Store Name
+             * @default
+             */
+            store_name: string;
+            /**
+             * External Id
+             * @default
+             */
+            external_id: string;
+            from_status: components["schemas"]["StatusBucket"] | null;
+            to_status: components["schemas"]["StatusBucket"];
+            cause: components["schemas"]["StatusCause"];
+            /**
+             * Route Plan Id
+             * @default
+             */
+            route_plan_id: string;
+            /**
+             * By
+             * @default
+             */
+            by: string;
+            /** At */
+            at: string;
+            /**
+             * Project Name
+             * @default
+             */
+            project_name: string;
+            /**
+             * Route Plan Name
+             * @default
+             */
+            route_plan_name: string;
+        };
+        /**
+         * StatusOverride
+         * @description A store status set by hand (Log Visit), over what the screens say. "" = none.
+         * @enum {string}
+         */
+        StatusOverride: "" | "needs_more_work" | "done";
+        /**
+         * StatusOverrideSet
+         * @description Needs More Work or Done over what the screens and the route say; "" clears it.
+         */
+        StatusOverrideSet: {
+            value: components["schemas"]["StatusOverride"];
+        };
+        /**
+         * StatusSummary
+         * @description How many changes went to each status in the period, and how many of those stores were on a route plan.
+         */
+        StatusSummary: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Total */
+            total: number;
+            /** By Status */
+            by_status: {
+                [key: string]: number;
+            };
+            /** On Route */
+            on_route: {
+                [key: string]: number;
+            };
+        };
         /**
          * Stop
          * @description Planning data, store details, screens and field progress for one store, stored as one item.
@@ -4896,6 +5237,18 @@ export interface components {
              * @default
              */
             last_planned_at: string;
+            /** @default  */
+            status_override: components["schemas"]["StatusOverride"];
+            /**
+             * Status Override By
+             * @default
+             */
+            status_override_by: string;
+            /**
+             * Status Override At
+             * @default
+             */
+            status_override_at: string;
             /** Screen Visits */
             screen_visits: {
                 [key: string]: string;
@@ -4918,6 +5271,8 @@ export interface components {
              * @default
              */
             updated_by: string;
+            /** @description The store's status group (`statuses.store_group`): never stored, always worked out. */
+            readonly store_status: components["schemas"]["StatusBucket"];
             /** Place City */
             readonly place_city: string;
             /** Place State */
@@ -8237,6 +8592,39 @@ export interface operations {
             };
         };
     };
+    map_installer_name_api_lists_installers_map_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallerMap"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallerMapped"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_names_api_lists__kind__get: {
         parameters: {
             query?: {
@@ -8804,6 +9192,103 @@ export interface operations {
             };
         };
     };
+    start_preview_job_api_route_plans_preview_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutePlanCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanJobView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_create_job_api_route_plans_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutePlanCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanJobView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plan_job_api_route_plans_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanJobView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_plan_api_route_plans__plan_id__get: {
         parameters: {
             query?: never;
@@ -9131,6 +9616,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["NextDay"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutePlanBundle"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_today_api_route_plans__plan_id__start_today_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartToday"];
             };
         };
         responses: {
@@ -9798,6 +10318,150 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NameEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_status_override_api_projects__project_id__stores__stop_uid__status_override_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                stop_uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusOverrideSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stop"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    store_status_history_api_projects__project_id__stores__stop_uid__status_history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                stop_uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_StatusChangeView_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_history_api_status_history_get: {
+        parameters: {
+            query: {
+                /** @description ISO date or time, included */
+                start: string;
+                /** @description ISO date or time, left out */
+                end: string;
+                project_id?: string;
+                to_status?: components["schemas"]["StatusBucket"] | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_StatusChangeView_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_summary_api_status_history_summary_get: {
+        parameters: {
+            query: {
+                /** @description ISO date or time, included */
+                start: string;
+                /** @description ISO date or time, left out */
+                end: string;
+                project_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusSummary"];
                 };
             };
             /** @description Validation Error */

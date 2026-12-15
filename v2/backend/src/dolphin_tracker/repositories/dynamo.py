@@ -25,6 +25,8 @@ class Keys:
     # Screens of another PA at a store's address (repositories/device_review.py), and the ones marked reviewed.
     OTHER_PA_PREFIX = "DEVOTHERPA#"
     OTHER_PA_REVIEWED_PREFIX = "DEVPAOK#"
+    STATUS_LOG_PREFIX = "STATUSLOG#"
+    STATUS_LOG_INDEX = "STATUSLOG"  # GSI1PK of every status record: all of them by time
 
     @staticmethod
     def project(project_id: str) -> dict[str, str]:
@@ -78,6 +80,19 @@ class Keys:
     def visit(project_id: str, stop_uid: str, created_at: str, visit_id: str) -> dict[str, str]:
         """Under the project, after the store's uid, so one store's visits are one range, oldest first."""
         return {"PK": f"PROJECT#{project_id}", "SK": f"{Keys.visit_prefix(stop_uid)}{created_at}#{visit_id}"}
+
+    @staticmethod
+    def status_log_prefix(stop_uid: str) -> str:
+        return f"{Keys.STATUS_LOG_PREFIX}{stop_uid}#"
+
+    @staticmethod
+    def status_log(project_id: str, stop_uid: str, at: str, change_id: str) -> dict[str, str]:
+        """A store status change (repositories/status_history.py): one store's are one range, oldest first; GSI1
+        holds every store's by time."""
+        return {
+            "PK": f"PROJECT#{project_id}", "SK": f"{Keys.status_log_prefix(stop_uid)}{at}#{change_id}",
+            "GSI1PK": Keys.STATUS_LOG_INDEX, "GSI1SK": f"{at}#{project_id}#{stop_uid}#{change_id}",
+        }
 
     @staticmethod
     def store_comment_prefix(stop_uid: str) -> str:

@@ -29,12 +29,15 @@ from dolphin_tracker.domain.route_plans import (
     RoutePlanCreate,
     RoutePlanUpdate,
     StartLocation,
+    StopMark,
+    StopOutcome,
     StoreRef,
     anchor_days,
     build_days,
     last_stop_starts,
     match_clusters,
 )
+from dolphin_tracker.domain.status_history import StatusCause
 from dolphin_tracker.domain.statuses import StatusBucket
 from dolphin_tracker.domain.visits import (
     StoreCommentInput,
@@ -53,9 +56,11 @@ from dolphin_tracker.repositories.memory import (
     InMemoryVisitRepository,
 )
 from dolphin_tracker.repositories.route_plans import DynamoRoutePlanRepository
+from dolphin_tracker.repositories.status_history import InMemoryStatusHistoryRepository
 from dolphin_tracker.repositories.stores import DynamoStoreRepository
 from dolphin_tracker.services.lists import ListService
 from dolphin_tracker.services.route_plans import RoutePlanService
+from dolphin_tracker.services.status_history import StatusRecorder
 from dolphin_tracker.services.store_search import PoolQuery, StoreSearchService
 from dolphin_tracker.services.visits import VisitService
 
@@ -456,6 +461,44 @@ class RoutePlanServiceTests(ServiceTestCase):
         self.assertEqual({s.installer for s in after.stops}, {"West"})
 
 
+class StoreStatusOnRouteTests(ServiceTestCase):
+    """A store on a plan is In Progress; closing the plan leaves Incomplete ones Needs More Work and the rest as
+    their screens say; every change is in the history, with the plan."""
+
+    def setUp(self):
+        super().setUp()
+        self.history = InMemoryStatusHistoryRepository()
+        self.service = RoutePlanService(self.plans, self.stores, self.projects, self.lists,
+                                        recorder=StatusRecorder(self.history))
+
+    def test_in_progress_on_a_route_then_back_or_needs_more_work_when_closed(self):
+        plan = self.create(["w0", "w1", "w2"]).bundle.plan
+        self.assertEqual(self.stores.get("p1", "w0").store_status, StatusBucket.IN_PROGRESS)
+        self.assertEqual([(c.stop_uid, c.from_status, c.to_status, c.cause, c.route_plan_id)
+                          for c in sorted(self.history.changes, key=lambda c: c.stop_uid)],
+                         [(uid, StatusBucket.UPCOMING, StatusBucket.IN_PROGRESS, StatusCause.ROUTE_ADDED, plan.id)
+                          for uid in ("w0", "w1", "w2")])
+        self.service.mark(plan.id, "p1", "w1", StopMark(outcome=StopOutcome.INCOMPLETE))
+        self.stores.update_screens("p1", "w2", [Screen(id="w2-s0", status=ScreenStatus.COMPLETED)])
+        self.history.changes.clear()
+        self.service.close(plan.id, by="Ann")
+        self.assertEqual(self.stores.get("p1", "w0").store_status, StatusBucket.UPCOMING)  # In Progress → back
+        left = self.stores.get("p1", "w1")
+        self.assertEqual((left.store_status, left.status_override), (StatusBucket.NEEDS_MORE_WORK, "needs_more_work"))
+        self.assertEqual(self.stores.get("p1", "w2").store_status, StatusBucket.COMPLETED)
+        self.assertEqual(
+            sorted((c.stop_uid, c.to_status, c.cause, c.route_plan_id, c.by) for c in self.history.changes),
+            [("w0", StatusBucket.UPCOMING, StatusCause.ROUTE_CLOSED, plan.id, "Ann"),
+             ("w1", StatusBucket.NEEDS_MORE_WORK, StatusCause.ROUTE_CLOSED, plan.id, "Ann")],
+        )  # w2 was Completed already: no change
+
+    def test_a_needs_more_work_store_stays_so_on_a_route(self):
+        self.stores.update_fields("p1", "w0", {"status_override": "needs_more_work"})
+        self.create(["w0"])
+        self.assertEqual(self.stores.get("p1", "w0").store_status, StatusBucket.NEEDS_MORE_WORK)
+        self.assertEqual(self.history.changes, [])
+
+
 class VisitPlanLinkTests(ServiceTestCase):
     def test_a_visit_marks_the_plan_stop(self):
         bundle = self.create(["w0"]).bundle
@@ -796,3 +839,85 @@ class AllVenuesTests(ServiceTestCase):
         result = VenueCatalogService(self.stores, Source()).refresh_all()
         self.assertEqual((result.pas, result.added, result.updated, result.failed, result.venues),
                          (3, 1, 0, ["Broken"], 4))  # the three kept before and the new one
+
+
+class StartTodayTests(ServiceTestCase):
+    """A plan that started late (or early) runs from today."""
+
+    def test_nothing_logged_moves_the_current_day(self):
+        from dolphin_tracker.domain.route_plans import StartToday
+
+        plan = self.create().bundle
+        before = {(s.stop_uid, s.installer, s.day, s.seq) for s in plan.stops}
+        bundle = self.service.start_today(plan.plan.id, StartToday(date="2026-12-15"))
+        self.assertEqual([(d.number, d.date) for d in bundle.plan.days], [(1, "2026-12-15")])
+        self.assertEqual({(s.stop_uid, s.installer, s.day, s.seq) for s in bundle.stops}, before)  # same routes
+        early = self.service.start_today(plan.plan.id, StartToday(date="2026-12-01"))  # an early start too
+        self.assertEqual(early.plan.days[0].date, "2026-12-01")
+
+    def test_logged_visits_keep_their_day_and_a_new_day_starts(self):
+        from dolphin_tracker.domain.route_plans import StartToday
+
+        created = self.create().bundle
+        plan_id = created.plan.id
+        first = next(s for s in created.stops if s.day == 1)
+        self.service.mark(plan_id, first.project_id, first.stop_uid, StopMark(outcome=StopOutcome.DONE))
+        with self.assertRaises(ValidationFailed):
+            self.service.start_today(plan_id, StartToday(date="2026-11-01"))
+        bundle = self.service.start_today(plan_id, StartToday(date="2026-12-15", recalculate=True))
+        self.assertEqual([(d.number, d.date) for d in bundle.plan.days], [(1, "2026-11-06"), (2, "2026-12-15")])
+        self.assertEqual(self.by_key(bundle)[first.key].day, 1)
+        self.assertTrue(all(s.day >= 2 for s in bundle.stops if s.key != first.key and s.state_value == "open"))
+
+
+class PlanJobTests(ServiceTestCase):
+    """Preview and create on the worker: the job's result is what the endpoint would have answered."""
+
+    def setUp(self):
+        super().setUp()
+        import tempfile
+
+        from dolphin_tracker.handlers.worker import WorkerDeps, dispatch
+        from dolphin_tracker.repositories.files import LocalFileStore
+        from dolphin_tracker.repositories.memory import InMemoryJobRepository
+        from dolphin_tracker.repositories.worker_invoker import InlineInvoker
+        from dolphin_tracker.services.plan_jobs import PlanJobService
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        jobs, files = InMemoryJobRepository(), LocalFileStore(self.tmp.name)
+        deps = WorkerDeps(jobs, self.projects, self.stores, files, lambda: None, plans_factory=lambda: self.service)
+        self.invoker = InlineInvoker(lambda event: dispatch(event, deps))
+        self.jobs = PlanJobService(jobs, files, self.invoker)
+
+    def body(self, *uids):
+        return RoutePlanCreate(
+            name="GA week", start_date="2026-11-06", stops_per_day=2,
+            installers=[PlanInstaller(name="West", start=WEST), PlanInstaller(name="East", start=EAST)],
+            stores=refs(*uids),
+        )
+
+    def finished(self, job_type, body):
+        started = self.jobs.start(job_type, body, by="Ann")
+        self.assertEqual(started.status, "running")
+        self.invoker.wait()
+        return self.jobs.get(started.id)
+
+    def test_preview_and_create_run_on_the_worker(self):
+        from dolphin_tracker.domain.models import JobType
+
+        preview = self.finished(JobType.PLAN_PREVIEW, self.body("w0", "w1"))
+        self.assertEqual((preview.status, preview.result_status), ("succeeded", 200))
+        self.assertEqual(len(preview.result["stops"]), 2)
+        self.assertEqual(self.stores.get("p1", "w0").route_plan_id, "")  # a preview claims nothing
+        created = self.finished(JobType.PLAN_CREATE, self.body("w0", "w1"))
+        self.assertEqual(created.result_status, 201)
+        self.assertEqual(self.stores.get("p1", "w0").route_plan_id, created.result["bundle"]["plan"]["id"])
+
+    def test_a_broken_rule_is_the_answer_not_a_failed_job(self):
+        from dolphin_tracker.domain.models import JobType
+
+        self.create(["w0"])
+        job = self.finished(JobType.PLAN_CREATE, self.body("w0"))
+        self.assertEqual((job.status, job.result_status), ("succeeded", 422))
+        self.assertEqual(job.result["detail"]["message"], "None of these stores can join a plan")

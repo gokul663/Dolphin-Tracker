@@ -1,3 +1,4 @@
+import { todayIso } from "@/features/planner/planModel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -169,6 +170,44 @@ describe("PlanPage", () => {
     await userEvent.click(within(day2).getByRole("button", { name: "Show only West, day 2 on the map" }));
     await userEvent.click(within(day2).getByRole("button", { name: /Show every day on the map \(now only West, day 2\)/ }));
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("the Day bar: Today picks the current day; Hide other days lists only that day's cards", async () => {
+    renderPlan();
+    await screen.findByRole("region", { name: "West, day 2" });
+    const bar = screen.getByRole("group", { name: "Day" });
+    const hide = within(bar).getByRole("checkbox", { name: "Hide other days" }) as HTMLInputElement;
+    expect(hide.disabled).toBe(true);
+    await userEvent.click(within(bar).getByRole("button", { name: "Today" }));
+    const picker = () => within(bar).getByRole("combobox", { name: "Show day" });
+    expect(picker().textContent).toMatch(/^Day 1 · /);
+    expect(screen.getByRole("region", { name: "West, day 2" })).toBeTruthy(); // cards stay until hidden
+    await userEvent.click(hide);
+    expect(screen.queryByRole("region", { name: "West, day 2" })).toBeNull();
+    expect(screen.getByRole("region", { name: "West, day 1" })).toBeTruthy();
+    await userEvent.click(picker());
+    await userEvent.click(await screen.findByRole("option", { name: "Day 2 · forecast" }));
+    expect(screen.queryByRole("region", { name: "West, day 1" })).toBeNull();
+    expect(screen.getByText("No stops for East on day 2.")).toBeTruthy();
+    await userEvent.click(picker());
+    await userEvent.click(await screen.findByRole("option", { name: "Every day" }));
+    expect(screen.getByRole("region", { name: "West, day 1" })).toBeTruthy();
+    expect(hide.checked).toBe(false);
+  });
+
+  it("Start today moves a late plan's current day to today", async () => {
+    const api = renderPlan(makeBundle(), { "POST /api/route-plans/plan1/start-today": () => makeBundle() });
+    await screen.findByRole("region", { name: "West, day 1" });
+    const bar = screen.getByRole("group", { name: "Day" });
+    expect(within(bar).getByRole("combobox", { name: "Show day" })).toBeTruthy();
+    await userEvent.click(within(bar).getByRole("button", { name: /Start today/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Start today" });
+    // Store a has a visit logged on day 1, so day 1 keeps its date and day 2 starts today.
+    expect(within(dialog).getByText(/Day 1 \(2026-11-06\) has visits logged, so it keeps its date\. Day 2 starts today/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start today" }));
+    await waitFor(() =>
+      expect(api.calls.find((call) => call.url.pathname.endsWith("/start-today"))?.body).toMatchObject({ date: todayIso(), recalculate: false }),
+    );
   });
 
   it("adds a store from another day where chosen, showing each place between two stores", async () => {

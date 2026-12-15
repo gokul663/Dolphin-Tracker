@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "@/lib/api/keys";
-import { storeCommentsApi, storesApi, visitsApi } from "@/lib/api/resources";
-import { ApiError, type StoreCommentInput, type VisitInput } from "@/lib/api/types";
+import { storeCommentsApi, storesApi, storeStatusApi, visitsApi } from "@/lib/api/resources";
+import { ApiError, type StatusOverride, type StoreCommentInput, type VisitInput } from "@/lib/api/types";
 
 /** The store's servicing history, newest first (one page of 100; a store rarely has more). */
 export function useVisits(projectId: string | null, uid: string | null) {
@@ -25,6 +25,9 @@ export function useCreateVisit(projectId: string, uid: string) {
         client.invalidateQueries({ queryKey: [...keys.stores(projectId), "list"] }),
         client.invalidateQueries({ queryKey: keys.routePlans, exact: false }),
         client.invalidateQueries({ queryKey: ["lists"], exact: false }),
+        // A screen logged Incomplete marks the store Needs work: its history and the report change.
+        client.invalidateQueries({ queryKey: keys.storeStatusHistory(projectId, uid) }),
+        client.invalidateQueries({ queryKey: ["status-history"], exact: false }),
       ]),
   });
 }
@@ -49,6 +52,32 @@ export function useCreateStoreComment(projectId: string, uid: string) {
         client.invalidateQueries({ queryKey: keys.store(projectId, uid) }),
         client.invalidateQueries({ queryKey: [...keys.stores(projectId), "list"] }),
       ]),
+  });
+}
+
+/** The store's status changes, newest first (one page of 100), each with the route plan it was on then. */
+export function useStoreStatusHistory(projectId: string | null, uid: string | null) {
+  return useQuery({
+    queryKey: keys.storeStatusHistory(projectId ?? "", uid ?? ""),
+    queryFn: () => storeStatusApi.history(projectId ?? "", uid ?? "", { limit: 100 }),
+    enabled: Boolean(projectId && uid),
+  });
+}
+
+/** Set the store's status by hand (Needs More Work, Done) or clear it: the store, lists, counts and history change. */
+export function useSetStatusOverride(projectId: string, uid: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (value: StatusOverride) => storeStatusApi.setOverride(projectId, uid, value),
+    onSuccess: (stop) => {
+      client.setQueryData(keys.store(projectId, uid), stop);
+      return Promise.all([
+        // Everything under the project: the store, its history, the lists, the counts.
+        client.invalidateQueries({ queryKey: keys.project(projectId) }),
+        client.invalidateQueries({ queryKey: ["status-history"], exact: false }),
+        client.invalidateQueries({ queryKey: keys.routePlans, exact: false }),
+      ]);
+    },
   });
 }
 

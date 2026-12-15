@@ -16,8 +16,13 @@ describe("PlanWizard", () => {
       "GET /api/store-search/facets": () => ({ states: [{ value: "GA", count: 3, label: "" }], cities: [], projects: [], dmas: [{ value: "Atlanta", count: 3, label: "" }], statuses: [], buckets: [{ value: "Upcoming", count: 3, label: "" }, { value: "Completed", count: 0, label: "" }] }),
       "GET /api/config/maps": () => ({ google_maps_browser_key: "" }),
       "GET /api/lists/installers": () => ({ items: [{ value: "Ann", created_at: "", phone: "555 010 2000", email: "" }], next_cursor: null }),
-      "POST /api/route-plans/preview": () => ({ stops: [makePlanStop("a", { installer: "Ann" }), makePlanStop("b", { installer: "Ann", seq: 1 })], skipped: [] }),
-      "POST /api/route-plans": () => ({ bundle: makeBundle(), skipped: [] }),
+      // Worked out on the worker: the job is started, then polled once before it has the answer.
+      "POST /api/route-plans/preview/jobs": () => ({ id: "j1", status: "running", message: "", result_status: null, result: null }),
+      "GET /api/route-plans/jobs/j1": () => ({
+        id: "j1", status: "succeeded", message: "", result_status: 200,
+        result: { stops: [makePlanStop("a", { installer: "Ann" }), makePlanStop("b", { installer: "Ann", seq: 1 })], skipped: [] },
+      }),
+      "POST /api/route-plans/jobs": () => ({ id: "j2", status: "succeeded", message: "", result_status: 201, result: { bundle: makeBundle(), skipped: [] } }),
     });
     renderWithProviders(<PlanWizard />, { path: "/planner/new", route: "/planner/new" });
 
@@ -75,7 +80,7 @@ describe("PlanWizard", () => {
     expect(screen.getByText(/Showing Ann, day 1/)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: /Create plan/ }));
     await waitFor(() => expect(screen.getByTestId("navigated")).toBeTruthy());
-    const created = api.calls.find((call) => call.method === "POST" && call.url.pathname === "/api/route-plans")!.body as Record<string, unknown>;
+    const created = api.calls.find((call) => call.method === "POST" && call.url.pathname === "/api/route-plans/jobs")!.body as Record<string, unknown>;
     expect(created).toMatchObject({
       installers: [{ name: "Ann", start: { address: "33.75, -84.39", lat: 33.75, lng: -84.39 }, stops_per_day: 12, max_day_hours: 6.5, start_date: "2026-12-01" }],
       start_date: "2026-12-01",

@@ -20,13 +20,13 @@ from dolphin_tracker.domain.statuses import (
     INSTALLED_STATUSES,
     LEGACY_STATUSES,
     PENDING_STATUSES,
-    STORE_BUCKET_OF,
     STORE_BUCKET_ORDER,
     ScreenStatus,
     StatusBucket,
     VisitState,
     dolphin_model_key,
     store_assignment,
+    store_group,
     visit_state,
 )
 
@@ -35,7 +35,7 @@ FINISHED = frozenset({ScreenStatus.ARCHIVED, ScreenStatus.CANCELLED})
 KPI_ATTRIBUTES = (
     "uid", "status", "screens", "installer", "installer_name", "fields", "dma", "venue_type",
     "committed_dolphin_screens", "committed_store_tvs", "addr", "city", "state", "zip", "install_type",
-    "screen_visits", "last_planned_at", "needs_attention", "mismatch_ignore",
+    "screen_visits", "last_planned_at", "needs_attention", "mismatch_ignore", "route_plan_id", "status_override",
 )
 # A store whose screen rows are all on the wall: nothing more is planned there.
 DONE_STORE = frozenset({ScreenStatus.COMPLETED, ScreenStatus.OFFLINE})
@@ -176,7 +176,8 @@ def kpi_summary(rows: Iterable[Mapping[str, Any]]) -> Kpi:
         if row.get("needs_attention"):
             kpi.needs_attention += 1
         kpi.by_status[status.value] += 1
-        kpi.by_bucket[STORE_BUCKET_OF[status].value] += 1
+        group = store_group(status, row.get("route_plan_id") or "", row.get("status_override") or "")
+        kpi.by_bucket[group.value] += 1
         technician, install_type = store_assignment(
             clean_cell(row.get("installer_name") or ""), row.get("install_type") or ""
         )
@@ -205,7 +206,7 @@ def kpi_summary(rows: Iterable[Mapping[str, Any]]) -> Kpi:
                 progress = kpi.by_technician.setdefault(technician, InstallerProgress())
                 if bucket == StatusBucket.COMPLETED:
                     progress.done += 1
-                elif bucket in (StatusBucket.UPCOMING, StatusBucket.IN_PROGRESS):
+                elif bucket in (StatusBucket.UPCOMING, StatusBucket.NEEDS_MORE_WORK, StatusBucket.IN_PROGRESS):
                     progress.upcoming += 1
             if screen.get("is_dolphin_screen", True):
                 kpi.actual_dolphin_screens += 1

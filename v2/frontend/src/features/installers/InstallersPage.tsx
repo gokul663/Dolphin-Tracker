@@ -1,6 +1,6 @@
 import { useCan } from "@/lib/auth/me";
 import { useState } from "react";
-import { AlertTriangle, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { nameKey } from "@/features/installers/InstallerName";
-import { useInstallers, useInstallerWork, useRemoveName, useSaveInstaller, useSyncInstallers } from "@/features/lists/api";
+import { useInstallers, useInstallerWork, useMapInstaller, useRemoveName, useSaveInstaller, useSyncInstallers } from "@/features/lists/api";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ApiError, type NameEntry } from "@/lib/api/types";
 
 /** Every installer, for all projects: who they are and how to reach them. The same names are what the technician,
@@ -33,6 +34,7 @@ export function InstallersPage() {
   const count = (value: number | undefined) => (value === undefined ? <span className="text-slate-300">…</span> : value.toLocaleString());
   const [editing, setEditing] = useState<NameEntry | "new" | { add: string } | null>(null);
   const [removing, setRemoving] = useState<NameEntry | null>(null);
+  const [mapping, setMapping] = useState<string | null>(null);
   const items = installers.data ?? [];
   const noPhone = items.filter((item) => !item.phone).length;
   const head = "px-3 py-2 text-left font-mono text-[11px] font-normal uppercase tracking-wider text-slate-500";
@@ -145,7 +147,7 @@ export function InstallersPage() {
             <h2 className="flex items-center gap-1.5 text-sm font-medium text-slate-900">
               <AlertTriangle size={14} className="text-amber-600" /> On stores, but not in the Installers list ({unlisted.length})
             </h2>
-            <p className="text-xs text-slate-500">These names are on store records and match no installer above. The records are kept; add the installer to tie them together.</p>
+            <p className="text-xs text-slate-500">These names are on store records and match no installer above. The records are kept. Add the name as a new installer, or map it to one above when it is the same person.</p>
           </div>
           <ul className="divide-y">
             {unlisted.map((item) => (
@@ -154,6 +156,9 @@ export function InstallersPage() {
                 <span className="font-mono text-xs text-slate-600">
                   {item.stores} {item.stores === 1 ? "store" : "stores"} · {item.screens_done} done · {item.screens_upcoming} upcoming
                 </span>
+                <Button hidden={!canManage} size="sm" variant="outline" aria-label={`Map ${item.name} to an installer`} disabled={items.length === 0} onClick={() => setMapping(item.name)}>
+                  <ArrowRightLeft /> Map to…
+                </Button>
                 <Button hidden={!canManage} size="sm" variant="outline" aria-label={`Add ${item.name} as an installer`} onClick={() => setEditing({ add: item.name })}>
                   <Plus /> Add
                 </Button>
@@ -162,6 +167,7 @@ export function InstallersPage() {
           </ul>
         </Card>
       )}
+      {mapping !== null && <MapNameDialog name={mapping} installers={items} onClose={() => setMapping(null)} />}
       {editing && (
         <InstallerDialog
           key={editing === "new" ? "new" : "add" in editing ? `add-${editing.add}` : editing.value}
@@ -323,6 +329,56 @@ function InstallerDialog({ installer, suggestedName = "", onClose }: { installer
             </Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Map a name on store records to an installer: the same person under another name ("Danny" → "Daniel George"). The
+ *  stores and active route plans take the installer's name, and the name is remembered for them, so Sync names maps
+ *  it again when a sheet or the CMS brings it back. */
+function MapNameDialog({ name, installers, onClose }: { name: string; installers: NameEntry[]; onClose: () => void }) {
+  const map = useMapInstaller();
+  const [to, setTo] = useState("");
+  const submit = () =>
+    map.mutate(
+      { name, to },
+      {
+        onSuccess: (result) => {
+          const plans = result.plans_renamed ? ` and ${result.plans_renamed} route ${result.plans_renamed === 1 ? "plan" : "plans"}` : "";
+          toast.success(`${name} is now ${result.installer} on ${result.stores_renamed} ${result.stores_renamed === 1 ? "store" : "stores"}${plans}`);
+          onClose();
+        },
+        onError: (error) => toast.error(error instanceof Error ? error.message : "Could not map the name"),
+      },
+    );
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Map {name} to an installer</DialogTitle>
+          <DialogDescription>
+            The stores and active route plans that name {name} take the installer's name. {name} is remembered for them, so Sync names maps it again if a sheet or the CMS brings it back.
+          </DialogDescription>
+        </DialogHeader>
+        <Select value={to} onValueChange={setTo}>
+          <SelectTrigger aria-label="Installer" className="w-full">
+            <SelectValue placeholder="Pick the installer" />
+          </SelectTrigger>
+          <SelectContent>
+            {installers.map((installer) => (
+              <SelectItem key={installer.value} value={installer.value}>
+                {installer.value}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={submit} disabled={!to || map.isPending}>
+            {map.isPending && <Loader2 className="animate-spin" />} Map to {to || "…"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

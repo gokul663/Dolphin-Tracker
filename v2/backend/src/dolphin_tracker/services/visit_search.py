@@ -1,4 +1,6 @@
-"""Log Visit: find a store in any project by a screen's DD code or by the store's address, name or ExtID.
+"""Log Visit: find a store in any project by a screen's DD code or by the store's address, name or ExtID, and
+then among the CMS venues that are in no project (the all-venues list, `domain/venues.py`), shown as "Not in a
+project". A venue whose DD code is on a project's store is that store, so it is not listed a second time.
 
 Stores are partitioned per project, so a search reads every project's stores (projected, a few attributes, as the
 Route Planner's store picker does) and matches in memory. People type a search a few characters at a time, so on
@@ -9,9 +11,10 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from dolphin_tracker.domain.device import split_codes, venue_code_key
 from dolphin_tracker.domain.models import Project
 from dolphin_tracker.domain.search import search_words
-from dolphin_tracker.domain.venues import VENUES_PROJECT_ID
+from dolphin_tracker.domain.venues import VENUES_PROJECT_ID, venues_project
 from dolphin_tracker.domain.visit_search import (
     MIN_QUERY,
     VisitSearchResult,
@@ -65,8 +68,16 @@ class VisitSearchService:
             return VisitSearchResult(items=[], total=0)
         needle = code_needle(query)
         found = []
-        for project in self._all_projects():
+        in_projects: set[str] = set()  # DD codes on project stores
+        for project in [*self._all_projects(), venues_project()]:
+            outside = project.id == VENUES_PROJECT_ID
             for item in self._items(project.id):
+                codes = {venue_code_key(code) for screen in item.get("screens") or []
+                         for code in split_codes(screen.get("venue_id"))}
+                if not outside:
+                    in_projects |= codes
+                elif codes & in_projects:
+                    continue
                 matched = match_store(query, needle, item)
                 if matched is not None:
                     kinds, screen_ids, rank = matched

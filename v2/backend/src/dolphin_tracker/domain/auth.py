@@ -31,6 +31,7 @@ class Permission(StrEnum):
     ROUTES_ARRANGE = "routes.arrange"      # inside a plan: another day or installer, set aside, Done / Incomplete
     VISITS_LOG = "visits.log"              # log a visit; edit a store's screens, WiFi and comment while on a route
     ROUTES_OWN = "routes.own"              # a technician: their own days and their own contact details
+    REPORTS_VIEW = "reports.view"          # reports across projects: the Status History page (admins)
 
 
 _VIEW = {Permission.PROJECTS_VIEW, Permission.ROUTES_VIEW}

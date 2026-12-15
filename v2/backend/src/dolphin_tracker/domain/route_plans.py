@@ -579,6 +579,16 @@ class NextDay(ApiModel):
     version: int | None = None
 
 
+class StartToday(ApiModel):
+    """Run the plan from `date` (the person's today): the plan started late, or starts early. The current day takes
+    the date when nothing is logged on it yet, else a new day starts on it. `recalculate` also lays the open stops
+    out again from the current day's starts (locked days and pinned stores stay)."""
+
+    date: str = Field(pattern=DATE_PATTERN)
+    recalculate: bool = False
+    version: int | None = None
+
+
 class DayLockSet(ApiModel):
     installer: str = Field(min_length=1, max_length=200)
     day: int = Field(ge=1)
@@ -673,6 +683,7 @@ class PoolStore(ApiModel):
     lat: float | None = None
     lng: float | None = None
     status: str = ""
+    store_status: str = ""  # its status group (`statuses.store_group`): In Progress while on a plan, and so on
     screen_count: int = 0
     pa: str = ""
     dma: str = ""

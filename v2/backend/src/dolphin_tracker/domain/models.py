@@ -16,10 +16,13 @@ from dolphin_tracker.domain.kpi import Kpi, MismatchIgnore
 from dolphin_tracker.domain.statuses import (  # re-exported: callers import statuses from models
     LEGACY_STATUSES,
     ScreenStatus,
+    StatusBucket,
+    StatusOverride,
     derive_store_status,
     dolphin_screen_size,
     screen_size_label,
     store_assignment,
+    store_group,
 )
 from dolphin_tracker.domain.statuses import (
     PENDING_STATUSES as PENDING_STATUSES,
@@ -124,6 +127,8 @@ class RoutingStatus(StrEnum):
 class JobType(StrEnum):
     IMPORT_PARSE = "import_parse"
     ROUTING_BUILD = "routing_build"
+    PLAN_PREVIEW = "plan_preview"  # the Route Planner's day layout, worked out on the worker (no API timeout)
+    PLAN_CREATE = "plan_create"
 
 
 class JobStatus(StrEnum):
@@ -388,6 +393,11 @@ class Stop(StoreDetails):
     # joined a plan (kept after the plan closes; the "Visited" overlay counts visits from then on).
     route_plan_id: str = ""
     last_planned_at: str = ""
+    # A store status set by hand (Log Visit): Needs More Work or Done, over what the screens and the route say;
+    # who set it and when. `store_status` is the result.
+    status_override: StatusOverride = StatusOverride.NONE
+    status_override_by: str = ""
+    status_override_at: str = ""
     # Servicing visits: stick (screen id) → when its latest visit was logged, and the latest of those.
     screen_visits: dict[str, str] = Field(default_factory=dict)
     last_visit_at: str = ""
@@ -423,6 +433,12 @@ class Stop(StoreDetails):
         state = (device.state if device else "") or verified.get("state") or self.state
         code = state_code(state)
         return city, code if len(code) == 2 and code.isalpha() else ""  # "#N/A" and the like are not a state
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def store_status(self) -> StatusBucket:
+        """The store's status group (`statuses.store_group`): never stored, always worked out."""
+        return store_group(self.status, self.route_plan_id, self.status_override)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

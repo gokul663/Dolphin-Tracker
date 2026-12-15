@@ -14,14 +14,14 @@ from dolphin_tracker.domain.cursors import encode_cursor, offset_from_cursor
 from dolphin_tracker.domain.device import split_codes, venue_code_key
 from dolphin_tracker.domain.models import PENDING_STATUSES, Page, Project, ProjectType, ScreenStatus
 from dolphin_tracker.domain.route_plans import PoolStore
-from dolphin_tracker.domain.statuses import STORE_BUCKET_ORDER, StatusBucket, store_bucket_of
+from dolphin_tracker.domain.statuses import STORE_BUCKET_ORDER, StatusBucket, item_group
 from dolphin_tracker.domain.venues import VENUES_PROJECT_ID, VENUES_PROJECT_NAME
 from dolphin_tracker.repositories.projects import ProjectRepository
 from dolphin_tracker.repositories.stores import StoreRepository
 
 POOL_ATTRIBUTES = (
     "uid", "external_id", "store_name", "addr", "city", "state", "zip", "lat", "lng", "status", "screens",
-    "route_plan_id", "pa", "dma", "display_id",
+    "route_plan_id", "pa", "dma", "display_id", "status_override",
 )
 MAX_PINS = 20000  # every routable venue of the CMS data fits (about 7,500 today)
 
@@ -49,10 +49,15 @@ _VENUE_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 NOT_ROUTED = frozenset({StatusBucket.ARCHIVED, StatusBucket.CANCELLED})
 
 
-def _bucket(status: str) -> StatusBucket | None:
-    """The store's status group; None for a status the app does not know (an old record), which is in no group."""
+def _row_bucket(row: PoolStore) -> StatusBucket | None:
+    return StatusBucket(row.store_status) if row.store_status else None
+
+
+def _bucket(item: dict[str, Any]) -> StatusBucket | None:
+    """A store item's status group (`statuses.store_group`); None for a status the app does not know (an old
+    record), which is in no group."""
     try:
-        return store_bucket_of(status)
+        return item_group(item)
     except ValueError:
         return None
 
@@ -105,7 +110,8 @@ class StoreSearchService:
                     in_projects |= codes
                 if not wanted:
                     continue
-                if _bucket(item.get("status") or ScreenStatus.UPCOMING.value) in NOT_ROUTED:
+                group = _bucket(item)
+                if group in NOT_ROUTED:
                     continue  # archived and cancelled stores are never sent an installer
                 rows.append(PoolStore(
                     project_id=project.id,
@@ -121,6 +127,7 @@ class StoreSearchService:
                     lat=item.get("lat"),
                     lng=item.get("lng"),
                     status=item.get("status") or ScreenStatus.UPCOMING.value,
+                    store_status=group.value if group else "",
                     screen_count=max(1, len(screens)),
                     pa=item.get("pa") or ("" if outside else project.pa),
                     dma=item.get("dma") or "",
@@ -140,7 +147,7 @@ class StoreSearchService:
             return False
         if skip != "city" and query.city and _norm(row.city) not in {_norm(c) for c in query.city}:
             return False
-        if skip != "bucket" and query.bucket and _bucket(row.status) not in query.bucket:
+        if skip != "bucket" and query.bucket and _row_bucket(row) not in query.bucket:
             return False
         if skip != "status" and query.status and row.status not in {status.value for status in query.status}:
             return False
@@ -185,7 +192,7 @@ class StoreSearchService:
             if self._match(row, query, skip="pa") and row.pa.strip():
                 label, count = pas.get(_norm(row.pa), (" ".join(row.pa.split()), 0))
                 pas[_norm(row.pa)] = (label, count + 1)
-            group = _bucket(row.status)
+            group = _row_bucket(row)
             if group is not None and self._match(row, query, skip="bucket"):
                 buckets[group] = buckets.get(group, 0) + 1
             if self._match(row, query, skip="dma") and row.dma.strip():

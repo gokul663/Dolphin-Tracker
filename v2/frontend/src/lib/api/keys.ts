@@ -32,6 +32,10 @@ export const keys = {
   store: (id: string, uid: string) => ["projects", id, "stores", "one", uid] as const,
   visits: (id: string, uid: string) => ["projects", id, "stores", "visits", uid] as const,
   storeComments: (id: string, uid: string) => ["projects", id, "stores", "comments", uid] as const,
+  storeStatusHistory: (id: string, uid: string) => ["projects", id, "stores", "status-history", uid] as const,
+  statusHistory: (start: string, end: string, projectId: string, toStatus: string) =>
+    ["status-history", start, end, projectId, toStatus] as const,
+  statusSummary: (start: string, end: string, projectId: string) => ["status-history", "summary", start, end, projectId] as const,
   routePlans: ["route-plans"] as const,
   routePlanList: (status: string) => ["route-plans", "list", status] as const,
   routePlan: (id: string) => ["route-plans", id] as const,

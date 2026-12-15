@@ -4,7 +4,7 @@ import { routePlansApi, storeSearchApi, type PoolFilters } from "@/lib/api/resou
 import type {
   DayInsert,
   DayLockSet,
-  NextDay,
+  NextDay, StartToday,
   Page,
   PlanStatus,
   PlanStoresAdd,
@@ -98,6 +98,7 @@ export function usePlanMutations(planId: string) {
       ...done,
     }),
     nextDay: useMutation({ mutationFn: (body: NextDay) => routePlansApi.nextDay(planId, body), ...done }),
+    startToday: useMutation({ mutationFn: (body: StartToday) => routePlansApi.startToday(planId, body), ...done }),
     setDayLock: useMutation({ mutationFn: (body: DayLockSet) => routePlansApi.setDayLock(planId, body), ...done }),
     insert: useMutation({ mutationFn: (body: DayInsert) => routePlansApi.insert(planId, body), ...done }),
     moveToNextDay: useMutation({

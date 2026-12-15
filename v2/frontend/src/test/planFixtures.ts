@@ -42,7 +42,7 @@ export function makeBundle(overrides: Partial<RoutePlanBundle> = {}): RoutePlanB
 export function makePoolStore(uid: string, overrides: Partial<PoolStore> = {}): PoolStore {
   return {
     project_id: "p1", project_name: "Atlanta refresh", uid, external_id: `IBC-${uid}`, store_name: `Store ${uid}`, addr: `${uid} Main St`,
-    city: "Atlanta", state: "GA", zip: "30303", lat: 33.7, lng: -84.4, status: "Upcoming", screen_count: 1, pa: "North", dma: "",
-    route_plan_id: "", ...overrides,
+    city: "Atlanta", state: "GA", zip: "30303", lat: 33.7, lng: -84.4, status: "Upcoming", store_status: "Upcoming", screen_count: 1,
+    pa: "North", dma: "", route_plan_id: "", ...overrides,
   };
 }

@@ -39,7 +39,7 @@ import {
   type FormValue,
 } from "@/features/stores/details";
 import { ApiError, type OverwriteField, type ProgressUpdate, type Project, type Stop, type StoreFieldSpec } from "@/lib/api/types";
-import { STATUS_META, storeStatusLabel } from "@/lib/status";
+import { storeStanding, storeStatusLabel } from "@/lib/status";
 import { cn, SURFACE } from "@/lib/utils";
 import { urlTokens } from "@/lib/validation/storeFields";
 
@@ -158,7 +158,11 @@ export function StoreDrawer({ project, stopId, open, onClose }: Props) {
               </DialogTitle>
               <DialogDescription asChild>
                 <div role="group" aria-label="Store standing" className="flex flex-wrap items-center gap-1.5">
-                  {stop && <span className={cn(CHIP, STATUS_META[stop.status].chip)}>{storeStatusLabel(stop.status)}</span>}
+                  {stop && (
+                    <span className={cn(CHIP, storeStanding(stop).chip)} title={storeStanding(stop).own ? `Screens: ${storeStatusLabel(stop.status)}` : undefined}>
+                      {storeStanding(stop).label}
+                    </span>
+                  )}
                   {stop && <StoreAlerts project={project} stop={stop} />}
                   {stop && <RouteChip stop={stop} planName={stop.route_plan_id ? planNames.get(stop.route_plan_id) : undefined} />}
                 </div>

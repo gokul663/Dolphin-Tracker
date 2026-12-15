@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 /** The status groups in the header's second set, in order: Completed screens are the online ones there. */
 const HEADER_BUCKETS: StatusBucket[] = ["Completed", "Offline", "Not Registered", "Cancelled", "Archived"];
 
-/** Project header KPIs as two sets of bubbles: the totals (Committed, Completed, Upcoming, Needs review, Need
+/** Project header KPIs as two sets of bubbles: the totals (Committed, Completed, Upcoming, Needs More Work, Needs review, Need
  *  attention), then a gap and the screens by status (Online, Offline, Not Registered, Cancelled, Archived, stores
  *  under each). On a narrow window the statuses drop to a second line together. A status bubble filters the Stores
  *  tab to that group. */
@@ -96,6 +96,7 @@ export function ProjectKpis({
           onClick={onCompleted}
         />
         {statusBubble("Upcoming")}
+        {statusBubble("Needs More Work")}
         <AlertBubble
           label="Needs review"
           count={review}

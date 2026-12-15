@@ -32,7 +32,7 @@ class DerivedStatusTests(unittest.TestCase):
     def test_precedence_matches_the_spec(self):
         self.assertEqual(
             [status.value for status in STATUS_PRECEDENCE],
-            ["Upcoming", "Invitation Email Sent", "Shipped", "Delivered", "Serviced - Needs More Work",
+            ["Serviced - Needs More Work", "Upcoming", "Invitation Email Sent", "Shipped", "Delivered",
              "Not Registered", "Offline", "Completed", "Archived", "Cancelled"],
         )
         self.assertEqual(set(STATUS_PRECEDENCE), set(ScreenStatus))
@@ -46,7 +46,9 @@ class DerivedStatusTests(unittest.TestCase):
         self.assertEqual(derive_store_status([Screen(status=S.ARCHIVED), "Completed"]), S.COMPLETED)
         self.assertEqual(derive_store_status([]), S.UPCOMING)
         self.assertEqual(derive_store_status([S.NEEDS_MORE_WORK, S.COMPLETED]), S.NEEDS_MORE_WORK)
-        self.assertEqual(derive_store_status([S.NEEDS_MORE_WORK, S.DELIVERED]), S.DELIVERED)
+        # Needs More Work supersedes every other status: someone has to look into that store.
+        self.assertEqual(derive_store_status([S.NEEDS_MORE_WORK, S.DELIVERED]), S.NEEDS_MORE_WORK)
+        self.assertEqual(derive_store_status([S.UPCOMING, S.NEEDS_MORE_WORK]), S.NEEDS_MORE_WORK)
         self.assertEqual(derive_store_status([S.NEEDS_MORE_WORK, S.OFFLINE]), S.NEEDS_MORE_WORK)
 
     def test_pending_set(self):

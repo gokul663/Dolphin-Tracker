@@ -33,6 +33,9 @@ class NameEntry(ApiModel):
     email: str = Field(default="", max_length=200)
     email2: str = Field(default="", max_length=200)  # an additional address
     shipping_address: str = Field(default="", max_length=500)  # where hardware is shipped to them now
+    # Other names the same installer goes by on store records ("Danny" for Daniel George), mapped on the Installers
+    # page: Sync names brings them to this name, and they never show as unlisted.
+    aliases: list[str] = Field(default_factory=list, max_length=50)
 
     @field_validator("value", mode="before")
     @classmethod

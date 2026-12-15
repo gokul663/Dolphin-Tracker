@@ -205,8 +205,8 @@ describe("StoresTab", () => {
     expect(totals).toBeTruthy();
     const rest = ["Offline 0", "Archived 0", "Cancelled 0"];
     // Stores read In Progress where screens read Not Registered (a per-screen status).
-    expect(before).toEqual(["Upcoming 1", "Online 1", ...rest, "In Progress 0"]);
-    expect(within(legend).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Upcoming 1", "Online 2", ...rest, "Not Registered 0"]);
+    expect(before).toEqual(["Upcoming 1", "Needs More Work 0", "Online 1", ...rest, "In Progress 0"]);
+    expect(within(legend).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Upcoming 1", "Needs More Work 0", "Online 2", ...rest, "Not Registered 0"]);
   });
 
   it("refetches the list when a routing build finishes while Stores is open", async () => {

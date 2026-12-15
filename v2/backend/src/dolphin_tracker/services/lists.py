@@ -69,10 +69,13 @@ class ListService:
         if fields:
             message = f"{value} is already an installer" if fields.get("name") == "Already in the list" else None
             raise ValidationFailed(message or next(iter(fields.values())), fields=fields)
-        before = self._lists.get_entry(NameListKind.INSTALLERS, old) if value != old else None
+        before = self._lists.get_entry(NameListKind.INSTALLERS, old)
+        if before is not None and value == old:
+            before = before.model_copy(update={"id": "", "created_at": ""})  # same entry: the repository keeps those
         entry = NameEntry(
             id=before.id if before else "", created_at=before.created_at if before else "", value=value, phone=phone,
             phone2=phone2, email=email, email2=email2, shipping_address=" ".join(shipping_address.split()),
+            aliases=before.aliases if before else [],  # names mapped to them stay mapped through an edit
         )
         saved = self._lists.save_entry(NameListKind.INSTALLERS, entry, must_be_new=must_be_new)
         if saved is None:
@@ -134,6 +137,15 @@ class InstallerWorkReport(ApiModel):
 
 class InstallerSyncResult(ApiModel):
     stores_updated: int
+
+
+class InstallerMapped(ApiModel):
+    """A name on store records mapped to an installer: the records changed, and the name is kept as their alias."""
+
+    installer: str
+    alias: str
+    stores_renamed: int = 0
+    plans_renamed: int = 0
 
 
 class InstallerSaved(NameEntry):
@@ -201,11 +213,32 @@ class InstallerWorkService:
             if not cursor:
                 return changed
 
+    def map_name(self, alias: str, to: str) -> InstallerMapped:
+        """Fold a name found on store records (not an installer) into an installer: the stores and active route
+        plans that name it take the installer's name, and the name is remembered as their alias."""
+        alias = clean_name(alias)
+        target = self._lists.get_entry(NameListKind.INSTALLERS, to)
+        if target is None:
+            raise ValidationFailed(f"{clean_name(to)} is not in the Installers list", fields={"to": "Not an installer"})
+        if not alias:
+            raise ValidationFailed("Pick the name to map", fields={"name": "Required"})
+        if self._lists.get_entry(NameListKind.INSTALLERS, alias) is not None:
+            raise ValidationFailed(f"{alias} is an installer of their own; rename or delete them instead",
+                                   fields={"name": "Already an installer"})
+        if name_key(alias) not in {name_key(a) for a in target.aliases}:
+            self._lists.save_entry(NameListKind.INSTALLERS,
+                                   target.model_copy(update={"aliases": [*target.aliases, alias]}))
+        stores, plans = self.rename_records(alias, target.value)
+        return InstallerMapped(installer=target.value, alias=alias, stores_renamed=stores, plans_renamed=plans)
+
     def _listed(self) -> dict[str, str]:
+        """name key → the installer's name, for their name and every alias mapped to them."""
         names: dict[str, str] = {}
         cursor = None
         while True:
             page = self._lists.list_names(NameListKind.INSTALLERS, limit=500, cursor=cursor)
+            for entry in page.items:
+                names.update({name_key(alias): entry.value for alias in entry.aliases})
             names.update({name_key(entry.value): entry.value for entry in page.items})
             cursor = page.next_cursor
             if not cursor:
@@ -223,15 +256,16 @@ class InstallerWorkService:
                 return
 
     def report(self) -> InstallerWorkReport:
-        listed = self._listed()
-        work = {key: InstallerWork(name=name) for key, name in listed.items()}
+        listed = self._listed()  # an alias counts as its installer
+        own = {name_key(name) for name in listed.values()}
+        work = {name_key(name): InstallerWork(name=name) for name in listed.values()}
         spellings: dict[str, dict[str, int]] = {}
         for _project_id, stop in self._stops():
             name, _type = store_assignment(clean_name(stop.installer_name), stop.install_type or "")
             if not name:
                 continue
             key = name_key(name)
-            entry = work.setdefault(key, InstallerWork(name=name))
+            entry = work[name_key(listed[key])] if key in listed else work.setdefault(key, InstallerWork(name=name))
             entry.stores += 1
             entry.screens_done += sum(1 for screen in stop.screens if screen.status in INSTALLED_STATUSES)
             entry.screens_upcoming += sum(1 for screen in stop.screens if screen.status in PENDING_STATUSES)
@@ -242,8 +276,8 @@ class InstallerWorkService:
                 counts[name] = counts.get(name, 0) + 1
         for key, counts in spellings.items():
             work[key].name = best_spellings(counts)[key]
-        installers = sorted((work[key] for key in listed), key=lambda item: item.name.lower())
-        unlisted = sorted((item for key, item in work.items() if key not in listed),
+        installers = sorted((work[key] for key in own), key=lambda item: item.name.lower())
+        unlisted = sorted((item for key, item in work.items() if key not in own),
                           key=lambda item: (-item.stores, item.name.lower()))
         return InstallerWorkReport(installers=installers, unlisted=unlisted)
 

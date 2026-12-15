@@ -42,6 +42,7 @@ from dolphin_tracker.domain.route_plans import (
     RoutePlanUpdate,
     SkippedStore,
     StartLocation,
+    StartToday,
     StopMark,
     StopMove,
     StopOutcome,
@@ -57,10 +58,13 @@ from dolphin_tracker.domain.route_plans import (
     reorder_day,
     skip_locked,
 )
+from dolphin_tracker.domain.status_history import StatusCause
+from dolphin_tracker.domain.statuses import StatusOverride
 from dolphin_tracker.repositories.projects import ProjectRepository
 from dolphin_tracker.repositories.route_plans import RoutePlanRepository
 from dolphin_tracker.repositories.stores import StoreRepository
 from dolphin_tracker.services.lists import ListService
+from dolphin_tracker.services.status_history import NO_RECORDER, StatusRecorder
 
 
 def snapshot(project_id: str, stop: Stop, added_at: str) -> PlanStop:
@@ -83,11 +87,13 @@ class RoutePlanService:
         projects: ProjectRepository,
         lists: ListService,
         drive_times: DriveTimes = estimate_leg_minutes,
+        recorder: StatusRecorder = NO_RECORDER,
     ) -> None:
         self._plans = plans
         self._stores = stores
         self._projects = projects
         self._lists = lists
+        self._recorder = recorder  # a store joining or leaving a plan changes its status (In Progress)
         self._drive_times = drive_times  # Google driving times in the app; the straight-line estimate otherwise
         self._aside: dict[str, list[PlanStop]] = {}  # per plan, as last read by _stops
 
@@ -175,7 +181,9 @@ class RoutePlanService:
             raise ValidationFailed(f"A plan holds at most {MAX_PLAN_STORES} stores")
         return found, skipped
 
-    def _claim(self, plan_id: str, found: list[tuple[str, Stop]], at: str) -> tuple[list[PlanStop], list[SkippedStore]]:
+    def _claim(
+        self, plan_id: str, found: list[tuple[str, Stop]], at: str, by: str = "",
+    ) -> tuple[list[PlanStop], list[SkippedStore]]:
         """Claim the stores for the plan. A store another plan claimed since `_load` is reported, not added."""
         by_project: dict[str, list[Stop]] = defaultdict(list)
         for project_id, stop in found:
@@ -190,14 +198,51 @@ class RoutePlanService:
                 else:
                     lost.append(SkippedStore(project_id=project_id, stop_uid=stop.uid, store_name=stop.store_name,
                                              reason="in_another_plan"))
+            self._recorder.record(
+                project_id, [(stop, stop.model_copy(update={"route_plan_id": plan_id})) for stop in stops
+                             if stop.uid in won],
+                StatusCause.ROUTE_ADDED, by=by, route_plan_id=plan_id,
+            )
         return claimed, lost
 
-    def _release(self, plan_id: str, stops: list[PlanStop]) -> None:
+    def _current(self, project_id: str, uids: list[str]) -> dict[str, Stop]:
+        """The stores as they are now: one read each for a few, the project's list for many."""
+        if len(uids) <= 25:
+            return {uid: stop for uid in uids if (stop := self._stores.get(project_id, uid)) is not None}
+        wanted = set(uids)
+        return {stop.uid: stop for stop in self._stores.list_all(project_id) if stop.uid in wanted}
+
+    def _release(
+        self, plan_id: str, stops: list[PlanStop], cause: StatusCause = StatusCause.ROUTE_REMOVED, *,
+        needs_work: frozenset[str] = frozenset(), by: str = "",
+    ) -> None:
+        """Free the stores from the plan. Those in `needs_work` (plan stop keys: left Incomplete when the plan
+        closed) are set to Needs More Work first, unless a status was set by hand already. Records each change."""
         by_project: dict[str, list[str]] = defaultdict(list)
         for stop in stops:
             by_project[stop.project_id].append(stop.stop_uid)
+        at = now_iso()
         for project_id, uids in by_project.items():
+            before = self._current(project_id, uids) if self._recorder.active or needs_work else {}
+            flagged = {uid for uid in uids if plan_stop_key(project_id, uid) in needs_work}
+            for uid in sorted(flagged):
+                current = before.get(uid)
+                if current is None or current.status_override or current.route_plan_id != plan_id:
+                    continue
+                self._stores.update_fields(project_id, uid, {
+                    "status_override": StatusOverride.NEEDS_MORE_WORK.value,
+                    "status_override_by": by or "Route plan closed", "status_override_at": at,
+                })
             self._stores.release_from_plan(project_id, uids, plan_id)
+            pairs = []
+            for uid, stop in before.items():
+                if stop.route_plan_id != plan_id:
+                    continue  # not this plan's (any more): nothing was released
+                update: dict = {"route_plan_id": ""}
+                if uid in flagged and not stop.status_override:
+                    update["status_override"] = StatusOverride.NEEDS_MORE_WORK
+                pairs.append((stop, stop.model_copy(update=update)))
+            self._recorder.record(project_id, pairs, cause, by=by, route_plan_id=plan_id)
 
     # ---- building ---------------------------------------------------------------------------------------------
 
@@ -304,7 +349,7 @@ class RoutePlanService:
         except ValueError as exc:
             raise ValidationFailed(str(exc)) from exc
 
-    def create(self, body: RoutePlanCreate) -> PlanResult:
+    def create(self, body: RoutePlanCreate, *, by: str = "") -> PlanResult:
         self._check_installers(body.installers)
         found, skipped = self._load(body.stores)
         if not found:
@@ -318,7 +363,7 @@ class RoutePlanService:
                           starts={installer.name: installer.start for installer in body.installers})],
         )
         at = now_iso()
-        stops, lost = self._claim(plan.id, found, at)
+        stops, lost = self._claim(plan.id, found, at, by)
         if not stops:
             raise ConflictError("Every store was claimed by another plan meanwhile")
         try:
@@ -363,11 +408,11 @@ class RoutePlanService:
             self._remember_installers(body.installers)
         return self._bundle(plan, stops)
 
-    def add_stores(self, plan_id: str, body: PlanStoresAdd) -> PlanResult:
+    def add_stores(self, plan_id: str, body: PlanStoresAdd, *, by: str = "") -> PlanResult:
         plan = self._active(plan_id, body.version)
         found, skipped = self._load(body.stores, plan_id)
         at = now_iso()
-        added, lost = self._claim(plan_id, found, at)
+        added, lost = self._claim(plan_id, found, at, by)
         existing = self._stops(plan_id)
         try:
             self._plans.put_stops(plan_id, added)  # day 0: placed by the replan below
@@ -701,15 +746,48 @@ class RoutePlanService:
         self._write(plan_id, [*changes, *released, *self._settle_pinned(plan, stops, day.number)])
         return self._bundle(plan, stops)
 
-    def close(self, plan_id: str) -> RoutePlanBundle:
-        """Stop working the plan: every store is released (it keeps `last_planned_at`); the plan stays as history."""
+    @staticmethod
+    def _logged_on(stops: list[PlanStop], day: int) -> bool:
+        """Whether anything was logged on `day`: an outcome, or a visit to one of its screens."""
+        return any(stop.day == day and (stop.outcome != StopOutcome.NONE or stop.visited_screens) for stop in stops)
+
+    def start_today(self, plan_id: str, body: StartToday) -> RoutePlanBundle:
+        """The current day moves to `body.date` when nothing is logged on it (a late or early start); otherwise the
+        logged visits keep their day and a new day starts on `body.date` (as Next day does)."""
+        plan = self._active(plan_id, body.version)
+        current = plan.days[-1]
+        if body.date == current.date:
+            raise ValidationFailed(f"Day {current.number} is already on {body.date}", fields={"date": "Same day"})
+        stops = self._stops(plan_id)
+        if self._logged_on(stops, current.number):
+            if body.date < current.date:
+                raise ValidationFailed(f"Day {current.number} has visits logged; pick a date after {current.date}",
+                                       fields={"date": "Too early"})
+            bundle = self.next_day(plan_id, NextDay(date=body.date, version=plan.version))
+            if body.recalculate:
+                return self.update(plan_id, RoutePlanUpdate(replan=Replan.TODAY, version=bundle.plan.version))
+            return bundle
+        if len(plan.days) > 1 and body.date <= plan.days[-2].date:
+            raise ValidationFailed(f"Pick a date after day {plan.days[-2].number} ({plan.days[-2].date})",
+                                   fields={"date": "Too early"})
+        days = [*(d.model_dump() for d in plan.days[:-1]), current.model_copy(update={"date": body.date}).model_dump()]
+        plan = self._plans.update(plan_id, {"days": days}, expected_version=plan.version)
+        self._write(plan_id, self._replan(plan, stops, Replan.TODAY if body.recalculate else Replan.NONE))
+        return self._bundle(plan, stops)
+
+    def close(self, plan_id: str, *, by: str = "") -> RoutePlanBundle:
+        """Stop working the plan: every store is released (it keeps `last_planned_at`); the plan stays as history.
+        A store left Incomplete becomes Needs More Work; the others go back to what their screens say (a store
+        still In Progress is Upcoming again)."""
         plan = self._active(plan_id)
         stops = self._stops(plan_id)
         aside = self._aside.get(plan_id, [])
-        self._release(plan_id, [*stops, *aside])
+        left_incomplete = [stop for stop in stops if stop.state_value == PlanStopState.OPEN
+                           and stop.outcome == StopOutcome.INCOMPLETE]
+        self._release(plan_id, [*stops, *aside], StatusCause.ROUTE_CLOSED,
+                      needs_work=frozenset(stop.key for stop in left_incomplete), by=by)
         done = sum(1 for stop in stops if stop.state_value == PlanStopState.VISITED)
-        incomplete = sum(1 for stop in stops if stop.state_value == PlanStopState.OPEN
-                         and stop.outcome == StopOutcome.INCOMPLETE)
+        incomplete = len(left_incomplete)
         summary = PlanSummary(done=done, incomplete=incomplete, not_visited=len(stops) - done - incomplete,
                               removed=len(aside))
         plan = self._plans.update(plan_id, {"status": PlanStatus.CLOSED.value, "closed_at": now_iso(),

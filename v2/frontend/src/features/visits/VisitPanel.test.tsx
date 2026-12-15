@@ -22,7 +22,7 @@ const STOP = makeStop({
 const TODAY = todayIso(); // the local day, as the app uses (the UTC day differs in the evening)
 
 /** Opened without a plan (the Log Visit page, the store window): the same store window, no plan chips or actions. */
-function renderPanel({ stop = makeStop({ ...STOP, installer_name: "Ann" }), role = "super_admin" as Role, visits = [] as unknown[] } = {}) {
+function renderPanel({ stop = makeStop({ ...STOP, installer_name: "Ann" }), role = "super_admin" as Role, visits = [] as unknown[], extra = {} as Parameters<typeof mockApi>[0] } = {}) {
   const api = mockApi({
     "GET /api/projects/p1": () => ({ kpi: makeKpi(), ...makeProject() }),
     "GET /api/projects/p1/stores/u1": () => stop,
@@ -36,6 +36,8 @@ function renderPanel({ stop = makeStop({ ...STOP, installer_name: "Ann" }), role
     "GET /api/projects/p1/stores/u1/comments": () => ({ items: [], next_cursor: null }),
     "PUT /api/projects/p1/stores/u1/screens": (_url, init) => ({ ...stop, screens: (JSON.parse(String(init.body)) as { screens: unknown[] }).screens }),
     "PATCH /api/projects/p1/stores/u1": () => ({ ...stop, owner_name: "Sam Lee" }),
+    "GET /api/projects/p1/stores/u1/status-history": () => ({ items: [], next_cursor: null }),
+    ...extra,
   });
   renderWithProviders(<VisitPanel projectId="p1" stopUid="u1" onClose={() => {}} />, { role });
   return api;
@@ -61,6 +63,42 @@ afterEach(() => {
 });
 
 describe("VisitPanel without a plan", () => {
+  it("a screen's Done / Incomplete is cleared by clicking it again", async () => {
+    renderPanel();
+    await screen.findByRole("dialog", { name: "Alpha Mart" });
+    const outcome = screen.getByRole("radiogroup", { name: /This visit leaves screen 1/ });
+    const done = within(outcome).getByRole("radio", { name: "Done" });
+    await userEvent.click(done);
+    expect(done.getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(done);
+    expect(done.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("marks the store Needs work from the header (a toggle), and shows its status history in a tab", async () => {
+    const api = renderPanel({
+      extra: {
+        "PUT /api/projects/p1/stores/u1/status-override": () => makeStop({ ...STOP, status_override: "needs_more_work", store_status: "Needs More Work" }),
+        "GET /api/projects/p1/stores/u1/status-history": () => ({
+          items: [{
+            id: "c1", project_id: "p1", stop_uid: "u1", store_name: "Alpha Mart", external_id: "IBC-1", from_status: "In Progress",
+            to_status: "Needs More Work", cause: "route_closed", route_plan_id: "plan1", by: "Ann", at: "2026-12-10T15:00:00+00:00",
+            project_name: "Atlanta", route_plan_name: "GA week",
+          }],
+          next_cursor: null,
+        }),
+      },
+    });
+    await screen.findByRole("dialog", { name: "Alpha Mart" });
+    expect(screen.getByLabelText("Store status").textContent).toBe("Upcoming");
+    const toggle = screen.getByRole("button", { name: "Needs work" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(toggle);
+    await waitFor(() => expect(api.calls.filter((call) => call.method === "PUT" && call.url.pathname.endsWith("/status-override")).map((call) => call.body)).toEqual([{ value: "needs_more_work" }]));
+    await userEvent.click(screen.getByRole("tab", { name: "Status" }));
+    const history = await screen.findByRole("region", { name: "Status history" });
+    expect(await within(history).findByText(/Route closed · Ann · route: GA week/)).toBeTruthy();
+  });
+
   it("is the route planner's store window: the store's name, inventory, this visit, the screens bar and Details / Logs, and no plan chips or actions", async () => {
     renderPanel({ stop: makeStop({ ...STOP, installer_name: "Bo" }) });
     expect(await screen.findByRole("dialog", { name: "Alpha Mart" })).toBeTruthy();

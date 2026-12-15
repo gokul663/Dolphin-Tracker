@@ -39,17 +39,20 @@ from dolphin_tracker.domain.models import (
     NeedsAttention,
     Project,
     ScreenInput,
+    ScreenStatus,
     Stop,
     StopInput,
     now_iso,
 )
 from dolphin_tracker.domain.search import matches, search_text
+from dolphin_tracker.domain.status_history import StatusCause
 from dolphin_tracker.domain.venues import VENUES_PROJECT_ID
 from dolphin_tracker.repositories.device_data import DeviceDataSource, DeviceDataUnavailable
 from dolphin_tracker.repositories.device_review import DeviceReviewRepository
 from dolphin_tracker.repositories.projects import ProjectRepository
 from dolphin_tracker.repositories.stores import StoreRepository
 from dolphin_tracker.services.geocoding import Geocoder, resolve_address
+from dolphin_tracker.services.status_history import NO_RECORDER, StatusRecorder
 from dolphin_tracker.services.stores import StoreService
 from dolphin_tracker.services.venues import VenueCatalogService
 
@@ -96,6 +99,13 @@ class OverwriteResult(ApiModel):
     stores_updated: int
 
 
+def _status_pairs(stops: list[Stop], writes: list[tuple[str, dict[str, Any]]]) -> list[tuple[Stop, Stop]]:
+    """(before, after) of each store whose derived status a device write sets."""
+    by_uid = {stop.uid: stop for stop in stops}
+    return [(by_uid[uid], by_uid[uid].model_copy(update={"status": ScreenStatus(changes["status"])}))
+            for uid, changes in writes if "status" in changes and uid in by_uid]
+
+
 class DeviceSyncService:
     def __init__(
         self,
@@ -105,7 +115,9 @@ class DeviceSyncService:
         source: DeviceDataSource | None,
         store_service: StoreService | None = None,
         geocoder: Geocoder | None = None,
+        recorder: StatusRecorder = NO_RECORDER,
     ) -> None:
+        self._recorder = recorder
         self._venues = VenueCatalogService(stores, source)
         self._geocoder = geocoder
         self._projects = projects
@@ -188,6 +200,7 @@ class DeviceSyncService:
             reasons = changes.get("needs_attention", stop.needs_attention)
             flagged += int(NeedsAttention.NOT_REPORTING.value in [str(reason) for reason in reasons])
         written = self._stores.update_device_many(project_id, writes)
+        self._recorder.record(project_id, _status_pairs(stops, writes), StatusCause.DEVICE_SYNC, by="Device sync")
 
         snoozed = {item.key: item.snoozed_date for item in self._reviews.list(project_id) if item.snoozed_date}
         items = review_items(snapshot.records, stops, snoozed, snapshot.date)
@@ -345,6 +358,8 @@ class DeviceSyncService:
         changes = add_record_changes(stop, item, snapshot, now_iso())
         if changes:
             self._stores.update_device_many(project_id, [(stop.uid, changes)])
+            self._recorder.record(project_id, _status_pairs([stop], [(stop.uid, changes)]), StatusCause.DEVICE_SYNC,
+                                  by="Device sync")
         self._reviews.delete(project_id, item.key)
         self._recount(project_id)
         added = self._stores.get(project_id, stop.uid)
@@ -397,7 +412,8 @@ class DeviceSyncService:
                 if row.id == waiting.id else row
                 for row in rows
             ]
-        return self._store_service.update_screens(project_id, stop.uid, rows, updated_by="CMS data", stops=stops)
+        return self._store_service.update_screens(project_id, stop.uid, rows, updated_by="CMS data", stops=stops,
+                                                  cause=StatusCause.DEVICE_SYNC)
 
     def _create_store(self, project_id: str, item: ReviewItem, *, verified: bool) -> Stop:
         located = verified and item.lat is not None and item.lng is not None and bool(item.addr)

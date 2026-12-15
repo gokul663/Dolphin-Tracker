@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import { ArrowLeft, CalendarPlus, Download, Lock, Pencil, Plus, X } from "lucide-react";
+import { ArrowLeft, CalendarClock, CalendarPlus, Download, Lock, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { MapView } from "@/components/map/MapView";
@@ -9,9 +9,12 @@ import { Card } from "@/components/ui/card";
 import { usePlanMutations, useRoutePlan } from "@/features/planner/api";
 import { AddToDayDialog } from "@/features/planner/AddToDayDialog";
 import { PlanDayCard } from "@/features/planner/PlanDayCard";
-import { AddStoresDialog, EditPlanDialog, NextDayDialog } from "@/features/planner/PlanDialogs";
+import { AddStoresDialog, EditPlanDialog, NextDayDialog, StartTodayDialog } from "@/features/planner/PlanDialogs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MoveStopDialog } from "@/features/planner/MoveStopDialog";
-import { dayLimits, dayLine, fullAddress, groupPlan, planCsv, planPins, planProgress, planStopKey, planSummary, STOP_STATE_LABEL, STOP_STATES, stopState, type StopState } from "@/features/planner/planModel";
+import { dayLimits, dayLine, fullAddress, groupPlan, planCsv, planPins, planProgress, planStopKey, planSummary, STOP_STATE_LABEL, STOP_STATES, stopState, todayIso, type StopState } from "@/features/planner/planModel";
+
+const EVERY_DAY = "every"; // the Day picker's "Every day" (a Select item needs a non-empty value)
 import { filenameSlug, installerColor } from "@/features/routes/routeModel";
 import { VisitPanel } from "@/features/visits/VisitPanel";
 import { useCan } from "@/lib/auth/me";
@@ -33,10 +36,13 @@ export function PlanPage() {
   const mutations = usePlanMutations(planId);
   const canManage = useCan("routes.manage");
   const [tab, setTab] = useState(ALL);
-  const [dialog, setDialog] = useState<"next" | "edit" | "add" | "close" | null>(null);
+  const [dialog, setDialog] = useState<"next" | "start" | "edit" | "add" | "close" | null>(null);
   const [moving, setMoving] = useState<PlanStop | null>(null);
   // The one day the map shows (click a day's title; again, or the chip's ×, for every day).
   const [pickedDay, setPickedDay] = useState<{ installer: string; day: number } | null>(null);
+  // The day picked in the Day bar (every installer's): the map shows only it, and with `hideOtherDays` the cards too.
+  const [focusDay, setFocusDay] = useState<number | null>(null);
+  const [hideOtherDays, setHideOtherDays] = useState(false);
   // The state whose stores the summary lists (click a count).
   const [listed, setListed] = useState<StopState | null>(null);
   const [removing, setRemoving] = useState<PlanStop | null>(null);
@@ -49,8 +55,9 @@ export function PlanPage() {
   const mapStops = useMemo(() => {
     if (!bundle) return [];
     if (pickedDay) return bundle.stops.filter((stop) => stop.installer === pickedDay.installer && stop.day === pickedDay.day).sort((a, b) => a.seq - b.seq);
-    return tab === ALL ? bundle.stops : bundle.stops.filter((stop) => stop.installer === tab);
-  }, [bundle, tab, pickedDay]);
+    const byInstaller = tab === ALL ? bundle.stops : bundle.stops.filter((stop) => stop.installer === tab);
+    return focusDay === null ? byInstaller : byInstaller.filter((stop) => stop.day === focusDay);
+  }, [bundle, tab, pickedDay, focusDay]);
   const pins = useMemo(() => (bundle ? planPins(bundle, mapStops) : []), [bundle, mapStops]);
   // The opened store as the plan has it now (it may have been marked or moved since the window opened).
   const openedNow = opened && bundle ? [...bundle.stops, ...bundle.removed].find((stop) => planStopKey(stop) === planStopKey(opened)) : undefined;
@@ -83,6 +90,15 @@ export function PlanPage() {
   const sameLimits = limitsToday.every((limit) => limit.perDay === limitsToday[0]!.perDay && limit.hours === limitsToday[0]!.hours);
   const todayLimits = limitsToday[0]!;
   const colors = Object.fromEntries(installers.map((installer) => [installer.name, installerColor(names, installer.name)]));
+  // Every day any installer has (started and forecast), for the Day bar; "Today" is the plan's current day.
+  const dayNumbers = [...new Set(installers.flatMap((installer) => installer.days.map((day) => day.number)))].sort((a, b) => a - b);
+  const dayDates = new Map(plan.days.map((day) => [day.number, day.date]));
+  const todayNumber = active ? current.number : null;
+  const pickFocus = (day: number | null) => {
+    setFocusDay(day);
+    setPickedDay(null);
+    if (day === null) setHideOtherDays(false);
+  };
 
   const pickedView = pickedDay ? installers.find((installer) => installer.name === pickedDay.installer)?.days.find((day) => day.number === pickedDay.day) : undefined;
   const routes = pickedDay && pickedView ? [dayLine(`${pickedDay.installer}|${pickedDay.day}`, colors[pickedDay.installer] ?? "#0f172a", mapStops, pickedView.start, true)] : undefined;
@@ -265,20 +281,60 @@ export function PlanPage() {
         </button>
       </div>
 
+      <div role="group" aria-label="Day" className="flex flex-wrap items-center gap-2 rounded-xl border bg-white px-3 py-2">
+        <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500">Day</span>
+        <Select value={focusDay === null ? EVERY_DAY : String(focusDay)} onValueChange={(value) => pickFocus(value === EVERY_DAY ? null : Number(value))}>
+          <SelectTrigger size="sm" aria-label="Show day" className="min-w-56">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={EVERY_DAY}>Every day</SelectItem>
+            {dayNumbers.map((number) => (
+              <SelectItem key={number} value={String(number)}>
+                {`Day ${number}`}
+                {dayDates.get(number) ? ` · ${dayDates.get(number)}` : " · forecast"}
+                {/* "today" only when its date is today; a plan running late says "current". */}
+                {number === todayNumber ? (dayDates.get(number) === todayIso() ? " · today" : " · current") : ""}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button size="sm" variant={focusDay !== null && focusDay === todayNumber ? "default" : "outline"} disabled={todayNumber === null} onClick={() => pickFocus(todayNumber)} title={todayNumber === null ? "A closed plan has no today" : undefined}>
+          Today
+        </Button>
+        {canManage && active && current.date !== todayIso() && (
+          <Button size="sm" variant="outline" onClick={() => setDialog("start")} title={`Day ${current.number} is dated ${current.date}: run the plan from today`}>
+            <CalendarClock /> Start today
+          </Button>
+        )}
+        <label className={cn("flex items-center gap-1.5 text-sm", focusDay === null && "text-slate-400")}>
+          <input type="checkbox" checked={hideOtherDays} disabled={focusDay === null} onChange={(event) => setHideOtherDays(event.target.checked)} />
+          Hide other days
+        </label>
+        {focusDay !== null && (
+          <span className="text-xs text-slate-500">
+            {hideOtherDays ? `Showing only day ${focusDay}` : `Map shows day ${focusDay}; every day's cards are listed`}
+          </span>
+        )}
+      </div>
+
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,32%)]">
         <div className="min-w-0 space-y-5">
           {shown.map((installer) => {
             const color = installerColor(names, installer.name);
+            const days = hideOtherDays && focusDay !== null ? installer.days.filter((day) => day.number === focusDay) : installer.days;
             return (
               <section key={installer.name} className="space-y-2" aria-label={`${installer.name} plan`}>
                 <h2 className="font-display text-2xl tracking-[2px]" style={{ color }}>
                   {installer.name}
                 </h2>
-                {installer.days.length === 0 ? (
-                  <p className="rounded-xl border bg-white p-4 text-sm text-slate-500">No stops for {installer.name}.</p>
+                {days.length === 0 ? (
+                  <p className="rounded-xl border bg-white p-4 text-sm text-slate-500">
+                    {installer.days.length === 0 ? `No stops for ${installer.name}.` : `No stops for ${installer.name} on day ${focusDay}.`}
+                  </p>
                 ) : (
                   <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-                    {installer.days.map((day) => (
+                    {days.map((day) => (
                       <PlanDayCard
                         key={`${installer.name}|${day.number}`}
                         bundle={bundle}
@@ -337,6 +393,7 @@ export function PlanPage() {
       </div>
 
       <NextDayDialog bundle={bundle} open={dialog === "next"} onClose={() => setDialog(null)} />
+      <StartTodayDialog bundle={bundle} open={dialog === "start"} onClose={() => setDialog(null)} />
       <EditPlanDialog bundle={bundle} open={dialog === "edit"} onClose={() => setDialog(null)} />
       <AddStoresDialog bundle={bundle} open={dialog === "add"} onClose={() => setDialog(null)} />
       <AddToDayDialog
